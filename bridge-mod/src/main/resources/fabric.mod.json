@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "minecraft_bridge",
+  "version": "${version}",
+  "name": "Minecraft Engineering Bridge",
+  "description": "Autonomous Diagnostic and Control Interface for AI Engineering Agents.",
+  "authors": [
+    "Iceturtle70"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "net.engineeringbridge.MinecraftBridgeMod"
+    ]
+  },
+  "mixins": [
+    "minecraft_bridge.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21"
+  }
+}

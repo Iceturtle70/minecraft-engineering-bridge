@@ -1,0 +1,1215 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "name": "minecraft_engineering_bridge",
+  "version": "4.1.0",
+  "title": "Minecraft Engineering Bridge 4.1: Advanced Mod Diagnostics, Root-Cause Analysis, Automated Testing & Reliability Platform",
+  "description": "Technical bridge, root-cause diagnostics, performance regression analysis, record & replay, and deterministic test harness between AI development agents (Antigravity, Codex) and Minecraft 1.21.1 Fabric instances.",
+  "philosophy": {
+    "is_bot": false,
+    "role": "Precision engineering diagnostics, instrumentation, telemetry, and deterministic automated testing platform for AI coding agents",
+    "zero_guessing": true,
+    "evidence_before_claims": true,
+    "zero_player_interference": true,
+    "quarantined_testbed_only": true
+  },
+  "runtime": {
+    "minecraft_version": "1.21.1",
+    "mod_loader": "Fabric",
+    "loader_version": ">=0.16.0",
+    "fabric_api_version": "0.116.17+1.21.1",
+    "java_version": 21,
+    "python_version": ">=3.11",
+    "default_endpoint": "http://127.0.0.1:28888",
+    "auth_header": "X-Bridge-Token",
+    "window_mode": "Windowed (fullscreen strictly prohibited during agent tests)"
+  },
+  "security_model": {
+    "loopback_only": "127.0.0.1",
+    "session_token": "Cryptographically generated or auto-discovered from test instance config",
+    "testbed_quarantine": "Use Engineering_Autonomous_Test_World in an isolated test instance.",
+    "protective_locks": "Use a dedicated test instance and disposable test worlds only.",
+    "zero_focus_stealing": "Tests run in background windowed mode without mouse or keyboard hooks"
+  },
+  "capability_count": 76,
+  "capabilities": [
+    {
+      "id": "player.state.read",
+      "name": "Read Player State",
+      "category": "PLAYER_CONTROL",
+      "security_level": "READ_ONLY",
+      "description": "Read complete spatial, vitals, active status effects, motion, and equipment state.",
+      "endpoint": "/api/v1/gameplay/state",
+      "method": "GET"
+    },
+    {
+      "id": "player.look.set",
+      "name": "Set Look Direction",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Set player pitch (-90..90) and yaw angles directly.",
+      "endpoint": "/api/v1/gameplay/look",
+      "method": "POST",
+      "parameters": [
+        "yaw",
+        "pitch",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.look.at",
+      "name": "Look At Coordinate",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Calculate pitch and yaw and orient player towards target 3D world coordinates.",
+      "endpoint": "/api/v1/gameplay/look",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "z",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.target.query",
+      "name": "Query Crosshair Target",
+      "category": "PLAYER_CONTROL",
+      "security_level": "READ_ONLY",
+      "description": "Inspect what block, entity or fluid the player is currently looking at.",
+      "endpoint": "/api/v1/world/raycast/query",
+      "method": "GET"
+    },
+    {
+      "id": "player.input.move",
+      "name": "Movement Keyboard Input",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Simulate WASD movement, jumping, sprinting, and sneaking with auto-release duration.",
+      "endpoint": "/api/v1/gameplay/input",
+      "method": "POST",
+      "parameters": [
+        "forward",
+        "sideways",
+        "jump",
+        "sneak",
+        "sprint",
+        "duration_ms",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.use",
+      "name": "Use Item / Right Click",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Perform right click / item use on main hand or offhand.",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "hand",
+        "duration_ms",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.attack",
+      "name": "Attack / Left Click",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Perform left click / entity attack / block strike.",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "duration_ms",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.eat",
+      "name": "Consume Food / Drink",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Sustained right-click interaction until food/drink is consumed.",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "hand",
+        "duration_ms",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.double_jump",
+      "name": "Perform Double Jump",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Trigger secondary jump pulse in mid-air (compatible with CloudInABottle / artifacts).",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.swap_hands",
+      "name": "Swap Main and Off Hand",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Swap held items between main hand and offhand slots.",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.action.drop",
+      "name": "Drop Selected Item",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Drop currently held item stack from main hand.",
+      "endpoint": "/api/v1/gameplay/action",
+      "method": "POST",
+      "parameters": [
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "inventory.read",
+      "name": "Read Inventory & Slots",
+      "category": "INVENTORY",
+      "security_level": "READ_ONLY",
+      "description": "Read all slots from player inventory (0..35), armor (head, chest, legs, feet), and offhand.",
+      "endpoint": "/api/v1/gameplay/inventory",
+      "method": "GET"
+    },
+    {
+      "id": "inventory.equip",
+      "name": "Equip Slot",
+      "category": "INVENTORY",
+      "security_level": "MUTATING_TEST",
+      "description": "Move or select item from source slot into target destination (MAIN_HAND, OFF_HAND, HEAD, CHEST, LEGS, FEET).",
+      "endpoint": "/api/v1/gameplay/inventory/equip",
+      "method": "POST",
+      "parameters": [
+        "source_slot",
+        "destination",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "inventory.give",
+      "name": "Give Test Item",
+      "category": "INVENTORY",
+      "security_level": "MUTATING_TEST",
+      "description": "Spawn test item into player hotbar/inventory.",
+      "endpoint": "/api/v1/gameplay/inventory/give",
+      "method": "POST",
+      "parameters": [
+        "item_id",
+        "count",
+        "custom_name",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "inventory.hotbar.select",
+      "name": "Select Active Hotbar Slot",
+      "category": "INVENTORY",
+      "security_level": "MUTATING_TEST",
+      "description": "Set player active hotbar selection directly (slot index 0..8).",
+      "endpoint": "/api/v1/gameplay/inventory/hotbar",
+      "method": "POST",
+      "parameters": [
+        "slot_index",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "mod.accessories.read",
+      "name": "Read Accessories & Trinkets",
+      "category": "MOD_INTEGRATION",
+      "security_level": "READ_ONLY",
+      "description": "Inspect equipped items in Accessories and Trinkets slots via safe dynamic reflection.",
+      "endpoint": "/api/v1/gameplay/state",
+      "method": "GET"
+    },
+    {
+      "id": "mod.accessories.equip",
+      "name": "Equip Accessory Slot",
+      "category": "MOD_INTEGRATION",
+      "security_level": "MUTATING_TEST",
+      "description": "Directly equip item from inventory into target Accessory/Trinket slot via reflection.",
+      "endpoint": "/api/v1/gameplay/accessory/equip",
+      "method": "POST",
+      "parameters": [
+        "source_slot",
+        "accessory_slot",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "gui.screen.inspect",
+      "name": "Inspect Open Screen",
+      "category": "GUI",
+      "security_level": "READ_ONLY",
+      "description": "Inspect currently active Minecraft GUI screen, class name, title, widgets, and ScreenHandler slots.",
+      "endpoint": "/api/v1/gameplay/gui",
+      "method": "GET"
+    },
+    {
+      "id": "gui.inventory.open",
+      "name": "Open Inventory Screen",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Open player inventory GUI screen.",
+      "endpoint": "/api/v1/gameplay/gui/open",
+      "method": "POST",
+      "parameters": [
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "gui.screen.close",
+      "name": "Close Active Screen",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Close whatever screen is currently open, returning to in-game view.",
+      "endpoint": "/api/v1/gameplay/gui/close",
+      "method": "POST",
+      "parameters": [
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "gui.slot.click",
+      "name": "Click Screen Slot",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Click slot inside open ScreenHandler (PICKUP, QUICK_MOVE, SWAP, THROW, etc.).",
+      "endpoint": "/api/v1/gameplay/gui/slot",
+      "method": "POST",
+      "parameters": [
+        "slot_id",
+        "button",
+        "action_type",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "gui.button.click",
+      "name": "Click Screen Button",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Click button or clickable widget by index or text label.",
+      "endpoint": "/api/v1/gameplay/gui/button",
+      "method": "POST",
+      "parameters": [
+        "widget_index",
+        "widget_label",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "gui.text.write",
+      "name": "Input Text into Field",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Type text into active focused EditBoxWidget / TextFieldWidget.",
+      "endpoint": "/api/v1/gameplay/gui/text",
+      "method": "POST",
+      "parameters": [
+        "text",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.block.mine",
+      "name": "Mine / Break Block",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Attack and break block at specified coordinates using interaction manager.",
+      "endpoint": "/api/v1/gameplay/block/mine",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "z",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.block.place",
+      "name": "Place Block",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Place currently held block at specified coordinates and block face.",
+      "endpoint": "/api/v1/gameplay/block/place",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "z",
+        "face",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.command.execute",
+      "name": "Execute Safe Command",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Execute authorized gameplay test command (e.g. /gamemode, /effect, /damage).",
+      "endpoint": "/api/v1/gameplay/command",
+      "method": "POST",
+      "parameters": [
+        "command",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.damage",
+      "name": "Inflict Player Damage",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Inflict authoritative damage to test combat, armor, or emergency rescue mechanics.",
+      "endpoint": "/api/v1/gameplay/damage",
+      "method": "POST",
+      "parameters": [
+        "amount",
+        "damage_type",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "player.health.set",
+      "name": "Set Player Health",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Set player health directly under IntegratedServer authority.",
+      "endpoint": "/api/v1/gameplay/health",
+      "method": "POST",
+      "parameters": [
+        "health",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "visual.screenshot.capture",
+      "name": "Capture Framebuffer Screenshot",
+      "category": "OBSERVATION",
+      "security_level": "READ_ONLY",
+      "description": "Direct native capture of current framebuffer into PNG file.",
+      "endpoint": "/api/v1/gameplay/screenshot",
+      "method": "POST",
+      "parameters": [
+        "filename_prefix"
+      ]
+    },
+    {
+      "id": "safety.emergency_stop",
+      "name": "Emergency Stop",
+      "category": "SAFETY",
+      "security_level": "READ_ONLY",
+      "description": "Immediately halt all inputs, release pressed keys, and reset movement vectors.",
+      "endpoint": "/api/v1/gameplay/stop",
+      "method": "POST"
+    },
+    {
+      "id": "chat.read",
+      "name": "Read Chat HUD Messages",
+      "category": "OBSERVATION",
+      "security_level": "READ_ONLY",
+      "description": "Read recent in-game chat, system messages, and mod announcements.",
+      "endpoint": "/api/v1/gameplay/chat",
+      "method": "GET",
+      "parameters": [
+        "limit",
+        "query"
+      ]
+    },
+    {
+      "id": "input.key.press",
+      "name": "Simulate Key Press",
+      "category": "PLAYER_CONTROL",
+      "security_level": "MUTATING_TEST",
+      "description": "Simulate direct client key press (e.g. K for mod menus, ESC to close).",
+      "endpoint": "/api/v1/gameplay/key",
+      "method": "POST",
+      "parameters": [
+        "key_code",
+        "key_name",
+        "duration_ms",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.block.inspect",
+      "name": "Inspect Block & BlockState",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Universal block inspection: XYZ, registry ID, namespace, BlockState properties, physics, collision/outline geometry, fluid state, light levels, harvestability.",
+      "endpoint": "/api/v1/world/block/inspect",
+      "method": "GET",
+      "parameters": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    {
+      "id": "world.region.scan",
+      "name": "Regional Block Scan",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Bounded 3D volume block scan with chunk-safety checks, pagination, and block ID/air filtering.",
+      "endpoint": "/api/v1/world/region/scan",
+      "method": "POST",
+      "parameters": [
+        "min_x",
+        "min_y",
+        "min_z",
+        "max_x",
+        "max_y",
+        "max_z",
+        "include_air",
+        "offset",
+        "limit"
+      ]
+    },
+    {
+      "id": "world.block.search",
+      "name": "Search Blocks in Vicinity",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Search for specific block types or tags within radius around origin.",
+      "endpoint": "/api/v1/world/block/search",
+      "method": "POST",
+      "parameters": [
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "radius",
+        "block_id",
+        "limit"
+      ]
+    },
+    {
+      "id": "world.block.watch",
+      "name": "Watch Block Changes",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Register or check coordinates for BlockState updates and block change detection.",
+      "endpoint": "/api/v1/world/block/watch",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "z",
+        "action"
+      ]
+    },
+    {
+      "id": "world.block_entity.inspect",
+      "name": "Inspect Block Entity",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Universal block entity data inspection including modded BEs and custom NBT/components.",
+      "endpoint": "/api/v1/world/block-entity/inspect",
+      "method": "GET",
+      "parameters": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    {
+      "id": "world.container.inspect",
+      "name": "Universal Container Inspection",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Inspect chests, double chests, barrels, hoppers, furnaces with full slot contents and cook/burn progress.",
+      "endpoint": "/api/v1/world/container/inspect",
+      "method": "GET",
+      "parameters": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    {
+      "id": "world.entity.scan",
+      "name": "Universal Entity Scanner",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Scan mobs, players, dropped items, projectiles, and vehicles with spatial bounds and category filtering.",
+      "endpoint": "/api/v1/world/entity/scan",
+      "method": "POST",
+      "parameters": [
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "radius",
+        "category",
+        "entity_type",
+        "limit"
+      ]
+    },
+    {
+      "id": "world.entity.inspect",
+      "name": "Inspect Entity Details",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Deep entity inspection: UUID, vitals, motion, equipment, status effects, dropped item data, line-of-sight.",
+      "endpoint": "/api/v1/world/entity/inspect",
+      "method": "GET",
+      "parameters": [
+        "uuid"
+      ]
+    },
+    {
+      "id": "world.entity.track",
+      "name": "Track Entity Motion",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Track living status, velocity, and distance changes of a specific entity UUID over time.",
+      "endpoint": "/api/v1/world/entity/track",
+      "method": "POST",
+      "parameters": [
+        "uuid"
+      ]
+    },
+    {
+      "id": "world.spatial.query",
+      "name": "Spatial Voxel & Clearance Query",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "3D occupancy, clearance height, solid/air counts, hazards (lava, fire), and walkability analysis.",
+      "endpoint": "/api/v1/world/spatial/query",
+      "method": "POST",
+      "parameters": [
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "radius",
+        "check_walkable"
+      ]
+    },
+    {
+      "id": "world.raycast.query",
+      "name": "Spatial Raycast Query",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Raycast from player gaze or custom ray to detect blocks, entities, fluids, hit face, and obstacles.",
+      "endpoint": "/api/v1/world/raycast/query",
+      "method": "GET",
+      "parameters": [
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "dir_x",
+        "dir_y",
+        "dir_z",
+        "max_distance",
+        "include_fluids",
+        "include_entities"
+      ]
+    },
+    {
+      "id": "player.perception.read",
+      "name": "Read Player Spatial Perception",
+      "category": "PLAYER_CONTROL",
+      "security_level": "READ_ONLY",
+      "description": "Exact eye/camera positions, normalized 3D gaze vector, crosshair target, reachability, locomotion and collision states.",
+      "endpoint": "/api/v1/player/perception",
+      "method": "GET"
+    },
+    {
+      "id": "world.navigation.inspect",
+      "name": "Inspect Walkability & Navigation Path",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Evaluate traversability, doors, stairs, slabs, drop hazards, and generate waypoints.",
+      "endpoint": "/api/v1/world/navigation/inspect",
+      "method": "POST",
+      "parameters": [
+        "start_x",
+        "start_y",
+        "start_z",
+        "dest_x",
+        "dest_y",
+        "dest_z"
+      ]
+    },
+    {
+      "id": "world.observation.snapshot",
+      "name": "Create World Observation Snapshot",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Capture thread-safe memory snapshot of block states and entities within bounded region.",
+      "endpoint": "/api/v1/world/observation/snapshot",
+      "method": "POST",
+      "parameters": [
+        "min_x",
+        "min_y",
+        "min_z",
+        "max_x",
+        "max_y",
+        "max_z",
+        "custom_id"
+      ]
+    },
+    {
+      "id": "world.observation.diff",
+      "name": "Diff World Observation Snapshots",
+      "category": "WORLD_PERCEPTION",
+      "security_level": "READ_ONLY",
+      "description": "Fast delta comparison between two snapshots or snapshot vs current world for block/entity changes.",
+      "endpoint": "/api/v1/world/observation/diff",
+      "method": "POST",
+      "parameters": [
+        "base_snapshot_id",
+        "target_snapshot_id"
+      ]
+    },
+    {
+      "id": "diagnostics.events.query",
+      "name": "Query Event Ring Buffer",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Query recorded lifecycle, block, entity, inventory, and mod events with filtering.",
+      "endpoint": "/api/v1/diagnostics/events",
+      "method": "GET",
+      "parameters": [
+        "type",
+        "correlationId",
+        "sinceTick",
+        "limit"
+      ]
+    },
+    {
+      "id": "diagnostics.packets.query",
+      "name": "Query Packet Traces",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Query clientbound/serverbound packet telemetry with payload summaries and redaction.",
+      "endpoint": "/api/v1/diagnostics/packets",
+      "method": "GET",
+      "parameters": [
+        "direction",
+        "type",
+        "limit"
+      ]
+    },
+    {
+      "id": "diagnostics.packets.config",
+      "name": "Configure Packet Tracing",
+      "category": "DIAGNOSTICS",
+      "security_level": "ADMIN",
+      "description": "Opt-in enable or disable packet tracing to preserve performance during gameplay.",
+      "endpoint": "/api/v1/diagnostics/packets/config",
+      "method": "POST",
+      "parameters": [
+        "enabled"
+      ]
+    },
+    {
+      "id": "diagnostics.ticks.query",
+      "name": "Query Tick Diagnostics",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Retrieve client/server tick duration history, MSPT, instantaneous TPS, and entity counts.",
+      "endpoint": "/api/v1/diagnostics/ticks",
+      "method": "GET",
+      "parameters": [
+        "samples"
+      ]
+    },
+    {
+      "id": "tracer.mod.begin",
+      "name": "Begin Mod Interaction Trace",
+      "category": "TRACER",
+      "security_level": "MUTATING_TEST",
+      "description": "Initiate a correlated interaction trace session capturing causality, events, and timings.",
+      "endpoint": "/api/v1/diagnostics/tracer/begin",
+      "method": "POST",
+      "parameters": [
+        "traceId",
+        "actionName",
+        "heldItem",
+        "targetBlock"
+      ]
+    },
+    {
+      "id": "tracer.mod.end",
+      "name": "End Mod Interaction Trace",
+      "category": "TRACER",
+      "security_level": "MUTATING_TEST",
+      "description": "Finalize an interaction trace and synthesize a multi-mod causal report with hypothesis verification.",
+      "endpoint": "/api/v1/diagnostics/tracer/end",
+      "method": "POST",
+      "parameters": [
+        "traceId",
+        "worldChanges",
+        "toolTags"
+      ]
+    },
+    {
+      "id": "inspect.item.components",
+      "name": "Inspect Item Data Components",
+      "category": "INSPECTION",
+      "security_level": "READ_ONLY",
+      "description": "Inspect 1.21.1 Data Components, custom data, lore, enchantments, and attribute modifiers.",
+      "endpoint": "/api/v1/inspect/item",
+      "method": "GET",
+      "parameters": [
+        "targetSlot",
+        "containerSlot",
+        "containerX",
+        "containerY",
+        "containerZ"
+      ]
+    },
+    {
+      "id": "inspect.item.diff",
+      "name": "Diff Item Stacks",
+      "category": "INSPECTION",
+      "security_level": "READ_ONLY",
+      "description": "Compute structured delta between two item stacks across components, count, and durability.",
+      "endpoint": "/api/v1/inspect/item/diff",
+      "method": "POST",
+      "parameters": [
+        "baseSlot",
+        "targetSlot"
+      ]
+    },
+    {
+      "id": "inspect.registry.query",
+      "name": "Query Dynamic Registry",
+      "category": "INSPECTION",
+      "security_level": "READ_ONLY",
+      "description": "Enumerate and search registered items, blocks, entities, fluids, and enchantments.",
+      "endpoint": "/api/v1/inspect/registry",
+      "method": "GET",
+      "parameters": [
+        "registryId",
+        "namespaceFilter",
+        "searchFilter",
+        "offset",
+        "limit"
+      ]
+    },
+    {
+      "id": "inspect.tag.query",
+      "name": "Query Registry Tag",
+      "category": "INSPECTION",
+      "security_level": "READ_ONLY",
+      "description": "Inspect all entries contained within a named registry tag (e.g. #minecraft:mineable/axe).",
+      "endpoint": "/api/v1/inspect/tag",
+      "method": "GET",
+      "parameters": [
+        "registryId",
+        "tagId"
+      ]
+    },
+    {
+      "id": "testing.fixture.setup",
+      "name": "Setup Deterministic Test Fixture",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Prepare isolated test environment with predefined blocks, inventory items, and entities.",
+      "endpoint": "/api/v1/testing/fixture/setup",
+      "method": "POST",
+      "parameters": [
+        "fixtureId",
+        "playerHealth",
+        "playerHunger",
+        "clearInventory",
+        "items",
+        "equipment",
+        "blocks",
+        "entities"
+      ]
+    },
+    {
+      "id": "testing.fixture.cleanup",
+      "name": "Cleanup Test Fixture",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Tear down test fixtures, despawning entities and clearing placed blocks.",
+      "endpoint": "/api/v1/testing/fixture/cleanup",
+      "method": "POST",
+      "parameters": [
+        "fixtureId",
+        "despawnEntities",
+        "restoreBlocks",
+        "clearInventory"
+      ]
+    },
+    {
+      "id": "testing.assertion.evaluate",
+      "name": "Evaluate Deterministic Assertion",
+      "category": "TESTING",
+      "security_level": "READ_ONLY",
+      "description": "Evaluate assertions against player state, inventory, cooldowns, or temporal deltas.",
+      "endpoint": "/api/v1/testing/assert",
+      "method": "POST",
+      "parameters": [
+        "assertionType",
+        "target",
+        "expectedValue",
+        "comparisonOp",
+        "tolerance",
+        "timeoutTicks"
+      ]
+    },
+    {
+      "id": "testing.snapshot.capture",
+      "name": "Capture Temporal State Snapshot",
+      "category": "TESTING",
+      "security_level": "READ_ONLY",
+      "description": "Capture deep composite state snapshot across player, inventory, entities, and screens.",
+      "endpoint": "/api/v1/testing/snapshot",
+      "method": "POST",
+      "parameters": [
+        "snapshotId"
+      ]
+    },
+    {
+      "id": "testing.history.timeline",
+      "name": "Query Temporal History Timeline",
+      "category": "TESTING",
+      "security_level": "READ_ONLY",
+      "description": "Retrieve history of temporal state snapshots and sequential delta transitions.",
+      "endpoint": "/api/v1/testing/history",
+      "method": "GET",
+      "parameters": [
+        "sinceTick",
+        "limit"
+      ]
+    },
+    {
+      "id": "diagnostics.memory.profile",
+      "name": "Technical Memory Profiler",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Persist and correlate test suite runs, commit hashes, failure signatures, and regressions.",
+      "endpoint": "/api/v1/diagnostics/memory",
+      "method": "GET",
+      "parameters": [
+        "runId",
+        "status",
+        "suite"
+      ]
+    },
+    {
+      "id": "testing.harness.scenario",
+      "name": "Automated Test Scenario Harness",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Execute deterministic multi-phase scenario (preflight -> snapshot -> fixture -> action -> assert -> cleanup).",
+      "endpoint": "/api/v1/testing/harness",
+      "method": "POST",
+      "parameters": [
+        "scenarioName",
+        "timeoutSeconds"
+      ]
+    },
+    {
+      "id": "inspection.container.components",
+      "name": "Inspect Container Item Components",
+      "category": "INSPECTION",
+      "security_level": "READ_ONLY",
+      "description": "Inspect data components of item stacks within block entity containers and inventories.",
+      "endpoint": "/api/v1/inspect/container",
+      "method": "GET",
+      "parameters": [
+        "containerX",
+        "containerY",
+        "containerZ",
+        "containerSlot"
+      ]
+    },
+    {
+      "id": "doctor.diagnose",
+      "name": "Bridge Doctor Diagnostic",
+      "category": "DOCTOR",
+      "security_level": "READ_ONLY",
+      "description": "Runs comprehensive multi-point health check across REST, MCP, capabilities, toolchains, and instances.",
+      "endpoint": "/api/v1/doctor/diagnose",
+      "method": "GET",
+      "parameters": [
+        "includeToolchains",
+        "includeNetwork"
+      ]
+    },
+    {
+      "id": "doctor.repair",
+      "name": "Bridge Doctor Auto-Repair",
+      "category": "DOCTOR",
+      "security_level": "ADMIN",
+      "description": "Applies safe non-destructive automatic repairs to configuration, schemas, keybinds, and tokens.",
+      "endpoint": "/api/v1/doctor/repair",
+      "method": "POST",
+      "parameters": [
+        "repairTargets",
+        "dryRun"
+      ]
+    },
+    {
+      "id": "diagnostics.root_cause.analyze",
+      "name": "Advanced Root Cause Analyzer",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Correlates logs, stacktraces, events, packets, mixins, and diffs to classify root causes into CONFIRMED, PROBABLE, or HYPOTHETICAL.",
+      "endpoint": "/api/v1/diagnostics/root_cause",
+      "method": "POST",
+      "parameters": [
+        "errorSignature",
+        "logLookback",
+        "traceId"
+      ]
+    },
+    {
+      "id": "diagnostics.mod_conflicts.analyze",
+      "name": "Mod Conflict Analyzer",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Scans for Mixin injection conflicts, event handler priorities, and registry clashes across installed mods.",
+      "endpoint": "/api/v1/diagnostics/mod_conflicts",
+      "method": "POST",
+      "parameters": [
+        "modIds",
+        "targetClasses"
+      ]
+    },
+    {
+      "id": "testing.scenario.record",
+      "name": "Scenario Recording",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Records test baseline state, input sequence, events, and state mutations for reproducible playback.",
+      "endpoint": "/api/v1/testing/scenario/record",
+      "method": "POST",
+      "parameters": [
+        "scenarioName",
+        "captureEvents",
+        "captureFrametimes"
+      ]
+    },
+    {
+      "id": "testing.scenario.replay",
+      "name": "Deterministic Scenario Replay",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Replays recorded test sequence in isolated testbed, detects non-determinism, and calculates repeatability score.",
+      "endpoint": "/api/v1/testing/scenario/replay",
+      "method": "POST",
+      "parameters": [
+        "recordingId",
+        "toleranceMs",
+        "strictStateCheck"
+      ]
+    },
+    {
+      "id": "testing.scenario.list",
+      "name": "List Recorded Scenarios",
+      "category": "TESTING",
+      "security_level": "READ_ONLY",
+      "description": "Enumerate existing test scenario recordings with metadata, duration, and pass status.",
+      "endpoint": "/api/v1/testing/scenario/list",
+      "method": "GET"
+    },
+    {
+      "id": "testing.smart_generator.generate",
+      "name": "Smart Test Generator",
+      "category": "TESTING",
+      "security_level": "READ_ONLY",
+      "description": "Synthesizes unit, integration, and E2E test scenarios from mod metadata, Java code, and Data Components.",
+      "endpoint": "/api/v1/testing/smart_generator",
+      "method": "POST",
+      "parameters": [
+        "modId",
+        "testType",
+        "targetClass"
+      ]
+    },
+    {
+      "id": "benchmark.regression.analyze",
+      "name": "Performance Regression Finder",
+      "category": "BENCHMARK",
+      "security_level": "READ_ONLY",
+      "description": "Compares frametimes, MSPT, TPS, GC pauses, and JFR samples between builds and commits to pinpoint regressions.",
+      "endpoint": "/api/v1/benchmark/regression",
+      "method": "POST",
+      "parameters": [
+        "baselineCommit",
+        "targetCommit",
+        "metricThresholds"
+      ]
+    },
+    {
+      "id": "memory.technical.query",
+      "name": "Query Technical Memory",
+      "category": "MEMORY",
+      "security_level": "READ_ONLY",
+      "description": "Searches persistent technical memory, test runs, error signatures, and evidence records.",
+      "endpoint": "/api/v1/memory/query",
+      "method": "GET",
+      "parameters": [
+        "query",
+        "suite",
+        "limit"
+      ]
+    },
+    {
+      "id": "memory.evidence.store",
+      "name": "Store Evidence Record",
+      "category": "MEMORY",
+      "security_level": "ADMIN",
+      "description": "Stores verified test evidence, regression findings, or diagnostics linked to commit hash and temporal snapshots.",
+      "endpoint": "/api/v1/memory/evidence",
+      "method": "POST",
+      "parameters": [
+        "evidenceType",
+        "claim",
+        "data",
+        "commitHash"
+      ]
+    }
+  ],
+  "mcp_tools": [
+    "minecraft_status",
+    "minecraft_start_instance",
+    "minecraft_stop_instance",
+    "minecraft_restore_keybinds",
+    "minecraft_join_world",
+    "minecraft_leave_world",
+    "minecraft_get_state",
+    "minecraft_get_inventory",
+    "minecraft_give_item",
+    "minecraft_damage_player",
+    "minecraft_set_player_health",
+    "minecraft_select_hotbar",
+    "minecraft_equip_item",
+    "minecraft_equip_accessory",
+    "minecraft_player_action",
+    "minecraft_player_input",
+    "minecraft_look_at",
+    "minecraft_press_key",
+    "minecraft_execute_command",
+    "minecraft_capture_screenshot",
+    "minecraft_get_gui_state",
+    "minecraft_click_gui_button",
+    "minecraft_interact_gui_slot",
+    "minecraft_write_gui_text",
+    "minecraft_get_chat",
+    "minecraft_get_capabilities",
+    "minecraft_run_scenario",
+    "minecraft_emergency_stop",
+    "minecraft_task_journal",
+    "minecraft_diagnostics_events",
+    "minecraft_diagnostics_packets",
+    "minecraft_diagnostics_ticks",
+    "minecraft_trace_mod",
+    "minecraft_inspect_item_components",
+    "minecraft_diff_items",
+    "minecraft_query_registry",
+    "minecraft_query_tag",
+    "minecraft_test_fixture",
+    "minecraft_evaluate_assertion",
+    "minecraft_temporal_snapshot",
+    "minecraft_discover_tools",
+    "minecraft_doctor_diagnose",
+    "minecraft_doctor_repair",
+    "minecraft_analyze_root_cause",
+    "minecraft_analyze_mod_conflicts",
+    "minecraft_record_scenario",
+    "minecraft_replay_scenario",
+    "minecraft_list_recordings",
+    "minecraft_generate_tests",
+    "minecraft_find_performance_regressions",
+    "minecraft_query_technical_memory",
+    "minecraft_store_evidence"
+  ],
+  "mcp_resources": [
+    {
+      "uri": "minecraft://status",
+      "name": "bridge_status",
+      "description": "Current bridge lifecycle, process PID, and adapter status"
+    },
+    {
+      "uri": "minecraft://capabilities",
+      "name": "bridge_capabilities",
+      "description": "Registry of all bridge capabilities and security barriers"
+    },
+    {
+      "uri": "minecraft://memory",
+      "name": "bridge_memory",
+      "description": "Technical memory summary, recent test runs, and empirical evidence"
+    },
+    {
+      "uri": "minecraft://events",
+      "name": "bridge_events",
+      "description": "Recent diagnostic events from the ring buffer"
+    },
+    {
+      "uri": "minecraft://metrics",
+      "name": "bridge_metrics",
+      "description": "Frametime and tick telemetry summary"
+    },
+    {
+      "uri": "minecraft://manifest",
+      "name": "bridge_manifest",
+      "description": "Machine-readable agent manifest"
+    }
+  ],
+  "mcp_prompts": [
+    {
+      "name": "diagnose_mod_issue",
+      "description": "Guide an AI agent through root-cause analysis of a Minecraft mod failure"
+    },
+    {
+      "name": "generate_component_test",
+      "description": "Guide an AI agent to generate 1.21.1 Data Component tests"
+    },
+    {
+      "name": "benchmark_regression_check",
+      "description": "Guide an AI agent to compare performance metrics and detect regressions"
+    },
+    {
+      "name": "doctor_health_check",
+      "description": "Guide an AI agent to inspect and auto-repair Bridge environment"
+    },
+    {
+      "name": "verify_release_candidate",
+      "description": "Guide an AI agent to verify a mod release across the 7-phase harness"
+    }
+  ],
+  "agent_skills": [
+    {
+      "name": "minecraft-mod-debugger",
+      "description": "Root-cause debugging and fault diagnosis for Fabric 1.21.1 mods (CONFIRMED/PROBABLE tiers)"
+    },
+    {
+      "name": "minecraft-fabric-test-engineer",
+      "description": "Automated 7-phase deterministic test engineering and record & replay"
+    },
+    {
+      "name": "minecraft-performance-profiler",
+      "description": "Deep performance profiling, frametimes, MSPT/TPS, and GC pause regression detection"
+    },
+    {
+      "name": "minecraft-mixin-inspector",
+      "description": "Mixin architecture inspection, injection collision detection, and Remap verification"
+    },
+    {
+      "name": "minecraft-bridge-doctor",
+      "description": "Autonomous system health inspection, toolchain verification, and self-repair"
+    },
+    {
+      "name": "minecraft-release-verifier",
+      "description": "End-to-end release verification and pre-delivery quality gatekeeper"
+    }
+  ]
+}

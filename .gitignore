@@ -1,0 +1,59 @@
+# Java / Gradle
+.gradle/
+build/
+bin/
+*.class
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# IDE / System
+.idea/
+.vscode/
+*.iml
+*.log
+*.jfr
+bridge_jfr_dumps/
+benchmark_results/
+session_output/
+# Bridge Artifacts
+screenshots/
+recordings/
+technical_memory.json
+.project_b_*.txt
+*.bak
+
+scratch/
+
+# Runtime data and private local settings
+.bridge_token
+.env
+.env.*
+*.pem
+*.p12
+*.key
+*.jks
+*.jfr
+*.hprof
+*.log.*
+*.pid
+*.dmp
+*.dump
+task_journal.json
+session*.json
+/config/
+/bridge-companion/config/
+/bridge-mod/config/
+saves/
+run/
+logs/
+crash-reports/
+reports/
+*.png
+*.zip
+*.jar
+!bridge-mod/gradle/wrapper/gradle-wrapper.jar
