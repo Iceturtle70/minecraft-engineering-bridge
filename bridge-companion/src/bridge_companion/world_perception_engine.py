@@ -1,4 +1,4 @@
-"""Autonomous World Perception Scenario Engine 3.0.
+"""Autonomous World Perception Scenario Engine for Minecraft Engineering Bridge 5.1.
 
 Executes and verifies the 14 mandatory World Perception & Spatial Intelligence scenarios:
  1. Specific block & full BlockState verification
@@ -22,10 +22,10 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any
+
 from pydantic import BaseModel, Field
 
-from bridge_companion.client import BridgeClient, BridgeClientError
-from bridge_companion.hybrid_perception import HybridVisualStructuralPerceiver
+from bridge_companion.client import BridgeClient
 from bridge_companion.spatial_intelligence import VoxelWorldMap
 
 logger = logging.getLogger("WorldPerceptionEngine")
@@ -51,7 +51,7 @@ class WorldPerceptionSuiteReport(BaseModel):
 
     def to_markdown(self) -> str:
         lines = [
-            "# World Perception & Spatial Intelligence Engine 3.0 — Verification Report",
+            "# World Perception & Spatial Intelligence Engine — Verification Report",
             f"**Execution Timestamp:** {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.timestamp))}  ",
             f"**Adapter Mode:** `{self.adapter_type}` (Live: `{self.is_live}`)  ",
             f"**Verdict:** {self.passed}/{self.total_scenarios} PASS ({self.failed} FAIL, {self.not_verified} NOT_VERIFIED)\n",
@@ -390,6 +390,7 @@ class WorldPerceptionScenarioEngine:
                 evidence={
                     "look_vector": p.look_vector.model_dump(),
                     "magnitude": mag,
+                    "has_crosshair": has_crosshair,
                     "crosshair_hit_type": p.crosshair_target.hit_type if p.crosshair_target else None,
                     "interaction_reach": p.interaction_reach,
                 },
@@ -479,7 +480,7 @@ class WorldPerceptionScenarioEngine:
                 name=name,
                 status=status,
                 details=details,
-                evidence={"total_scanned": scan.total_scanned, "returned": scan.returned_count, "has_more": scan.has_more, "next_offset": scan.next_offset},
+                evidence={"total_scanned": scan.total_scanned, "returned": scan.returned_count, "has_more": scan.has_more, "has_next_match": has_next, "next_offset": scan.next_offset},
                 duration_ms=dt,
             )
         except Exception as e:
@@ -500,7 +501,7 @@ class WorldPerceptionScenarioEngine:
             all_present = all(cid in cap_map for cid in core_reqs)
 
             status = "PASS" if all_present else "FAIL"
-            details = f"Capability registry contains {caps.total} capabilities; all 15 Perception 3.0 capabilities discovered dynamically"
+            details = f"Capability registry contains {caps.total} capabilities; all World Perception capabilities discovered dynamically"
             dt = (time.perf_counter() - t0) * 1000
             return ScenarioAssertionResult(
                 name=name,

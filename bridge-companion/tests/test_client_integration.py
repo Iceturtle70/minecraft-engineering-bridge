@@ -10,9 +10,25 @@ def test_e2e_health_check(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"])
     health = client.get_health()
     assert health.status == "UP"
-    assert health.bridge_version == "4.1.0"
+    assert health.bridge_version == "5.1.0"
     assert "1.21.1" in health.minecraft_version
     assert health.jvm_uptime_ms >= 0
+
+
+def test_e2e_keep_alive_context_manager(bridge_java_server):
+    with BridgeClient(
+        base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+    ) as client:
+        h1 = client.get_health()
+        http_inst_1 = client._http_client
+        h2 = client.get_health()
+        http_inst_2 = client._http_client
+        assert h1.bridge_version == "5.1.0"
+        assert h2.bridge_version == "5.1.0"
+        assert http_inst_1 is not None
+        assert http_inst_1 is http_inst_2
+        assert http_inst_1.is_closed is False
+    assert client._http_client is None
 
 
 def test_e2e_status_unauthorized_without_token(bridge_java_server):

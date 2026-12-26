@@ -1,4 +1,4 @@
-"""Hybrid Visual & Structural Perception Engine 3.0.
+"""Hybrid Visual & Structural Perception Engine for Minecraft Engineering Bridge 5.1.
 
 Fuses high-resolution framebuffer visual captures with verified Minecraft registry block & entity ground truth.
 Strictly delineates between direct game invariants and derived semantic interpretations.
@@ -7,6 +7,7 @@ Strictly delineates between direct game invariants and derived semantic interpre
 from __future__ import annotations
 
 from typing import Any
+
 from pydantic import BaseModel, Field
 
 from bridge_companion.gameplay_models import ScreenshotResponse
@@ -81,10 +82,14 @@ class HybridVisualStructuralPerceiver:
         has_glass = any("glass" in bt for bt in block_types)
         if (has_door and has_planks) or (has_stairs and has_door):
             features = []
-            if has_door: features.append("Door entrance")
-            if has_stairs: features.append("Stair approach / roof")
-            if has_planks: features.append("Wood structural walls")
-            if has_glass: features.append("Glass windows")
+            if has_door:
+                features.append("Door entrance")
+            if has_stairs:
+                features.append("Stair approach / roof")
+            if has_planks:
+                features.append("Wood structural walls")
+            if has_glass:
+                features.append("Glass windows")
             interpretations.append(SemanticInterpretation(
                 label="wooden_shelter",
                 confidence=0.92,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import httpx
 import pytest
 
@@ -99,10 +101,8 @@ def test_concurrent_jfr_conflict_handling(bridge_java_server) -> None:
     )
 
     # Ensure any lingering JFR is stopped
-    try:
+    with contextlib.suppress(BridgeClientError):
         client.stop_jfr()
-    except BridgeClientError:
-        pass
 
     start_res1 = client.start_jfr(name="jfr-conflict-test")
     assert start_res1["success"] is True

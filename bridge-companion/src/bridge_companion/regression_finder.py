@@ -1,4 +1,4 @@
-"""Performance Regression Finder for Minecraft Engineering Bridge 4.1.
+"""Performance Regression Finder for Minecraft Engineering Bridge 5.1.
 
 Statistical comparison of frametimes, 1%-Low, P95/P99, MSPT, TPS, JVM GC pauses,
 JFR hotspot traces, and Bridge overhead across Git commits and builds.
@@ -7,10 +7,9 @@ JFR hotspot traces, and Bridge overhead across Git commits and builds.
 from __future__ import annotations
 
 import logging
-import math
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import ClassVar
 
 logger = logging.getLogger("RegressionFinder")
 
@@ -18,8 +17,8 @@ logger = logging.getLogger("RegressionFinder")
 @dataclass
 class PerformanceProfile:
     build_id: str
-    git_commit: Optional[str] = None
-    timestamp: Optional[str] = None
+    git_commit: str | None = None
+    timestamp: str | None = None
     mean_fps: float = 60.0
     p1_low_fps: float = 45.0
     p95_frametime_ms: float = 18.0
@@ -33,7 +32,7 @@ class PerformanceProfile:
     gc_pause_total_ms: float = 10.0
     gc_pause_count: int = 1
     bridge_overhead_ms: float = 0.2
-    jfr_hotspots: List[str] = field(default_factory=list)
+    jfr_hotspots: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -55,15 +54,15 @@ class RegressionAnalysisReport:
     target_build_id: str
     verdict: str  # PASS_OPTIMAL, MINOR_DEGRADATION, REGRESSION_DETECTED, CRITICAL_PERF_FAILURE
     summary: str
-    metric_deltas: List[MetricDelta] = field(default_factory=list)
-    regressed_metrics: List[str] = field(default_factory=list)
-    hypothesized_causes: List[str] = field(default_factory=list)
+    metric_deltas: list[MetricDelta] = field(default_factory=list)
+    regressed_metrics: list[str] = field(default_factory=list)
+    hypothesized_causes: list[str] = field(default_factory=list)
 
 
 class PerformanceRegressionFinder:
     """Analyzes and compares performance telemetry across builds to detect regressions."""
 
-    DEFAULT_THRESHOLDS = {
+    DEFAULT_THRESHOLDS: ClassVar[dict[str, float]] = {
         "mean_fps": 10.0,  # >10% drop
         "p1_low_fps": 15.0,  # >15% drop
         "mean_mspt": 15.0,  # >15% increase
@@ -77,12 +76,12 @@ class PerformanceRegressionFinder:
         self,
         baseline: PerformanceProfile,
         target: PerformanceProfile,
-        custom_thresholds: Optional[Dict[str, float]] = None,
+        custom_thresholds: dict[str, float] | None = None,
     ) -> RegressionAnalysisReport:
         thresholds = {**self.DEFAULT_THRESHOLDS, **(custom_thresholds or {})}
-        deltas: List[MetricDelta] = []
-        regressed_metrics: List[str] = []
-        hypotheses: List[str] = []
+        deltas: list[MetricDelta] = []
+        regressed_metrics: list[str] = []
+        hypotheses: list[str] = []
 
         # 1. Compare FPS (higher is better)
         fps_delta = self._evaluate_metric(
@@ -181,7 +180,7 @@ class PerformanceRegressionFinder:
             summary = "Performance metrics are stable within expected thresholds."
 
         return RegressionAnalysisReport(
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             baseline_build_id=baseline.build_id,
             target_build_id=target.build_id,
             verdict=verdict,

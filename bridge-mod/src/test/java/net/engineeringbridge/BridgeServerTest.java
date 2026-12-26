@@ -76,7 +76,7 @@ public class BridgeServerTest {
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("\"status\":\"UP\""));
-        assertTrue(response.body().contains("\"bridge_version\":\"4.1.0\""));
+        assertTrue(response.body().contains("\"bridge_version\":\"5.1.0\""));
     }
 
     @Test

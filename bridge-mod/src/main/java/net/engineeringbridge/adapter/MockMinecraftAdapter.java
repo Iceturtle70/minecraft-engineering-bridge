@@ -1,7 +1,11 @@
 package net.engineeringbridge.adapter;
 
 import net.engineeringbridge.gameplay.*;
+import net.engineeringbridge.telemetry.BridgeRuntimeHooks;
+import net.engineeringbridge.telemetry.LiveErrorRingBuffer;
 import net.engineeringbridge.world.WorldActionResult;
+import net.engineeringbridge.world.WorldCheckpointSummary;
+import net.engineeringbridge.world.WorldRollbackResult;
 import net.engineeringbridge.world.WorldSummary;
 import net.engineeringbridge.world.perception.*;
 import net.engineeringbridge.diagnostics.*;
@@ -9,6 +13,8 @@ import net.engineeringbridge.inspection.*;
 import net.engineeringbridge.tracer.*;
 import net.engineeringbridge.testing.*;
 import net.engineeringbridge.snapshot.*;
+import net.engineeringbridge.studio.GlslErrorParser;
+import net.engineeringbridge.studio.StudioPayloads;
 
 import java.io.File;
 import java.util.*;
@@ -329,6 +335,11 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public GameplayActionResult performPlayerAction(String action, String hand, int durationMs) {
+        return performPlayerAction(action, hand, durationMs, false);
+    }
+
+    @Override
+    public GameplayActionResult performPlayerAction(String action, String hand, int durationMs, boolean sneak) {
         if (action == null) return GameplayActionResult.failed("ACTION", "Action cannot be null");
         String act = action.toUpperCase();
 
@@ -348,7 +359,7 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
                         // Consume 1 item
                         int newCount = held.count() - 1;
                         ItemStackSummary updated = newCount > 0
-                            ? new ItemStackSummary(held.itemId(), newCount, held.customName(), held.lore(), held.glint(), held.enchantments())
+                            ? new ItemStackSummary(held.itemId(), newCount, held.customName(), held.lore(), held.glint(), held.enchantments(), held.componentsSnbt())
                             : ItemStackSummary.empty();
                         if ("OFF_HAND".equalsIgnoreCase(hand)) {
                             this.offHand = updated;
@@ -358,16 +369,16 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
                                 mainInventory.set(selectedSlot, updated);
                             }
                         }
-                        return GameplayActionResult.ok(act, "Consumed item " + held.itemId() + ". Effects updated.");
+                        return GameplayActionResult.ok(act, "Consumed item " + held.itemId() + ". Effects updated.", Map.of("action_result", "CONSUME", "sneak", sneak));
                     } else if (held.itemId().contains("firework_rocket")) {
                         if (this.fallFlying) {
                             this.velX *= 1.5;
                             this.velZ *= 1.5;
-                            return GameplayActionResult.ok(act, "Used firework rocket for elytra boost.");
+                            return GameplayActionResult.ok(act, "Used firework rocket for elytra boost.", Map.of("action_result", "SUCCESS", "sneak", sneak));
                         }
                     }
                 }
-                return GameplayActionResult.ok(act, "Used hand " + hand + " for " + durationMs + "ms");
+                return GameplayActionResult.ok(act, "Used hand " + hand + " for " + durationMs + "ms (sneak=" + sneak + ")", Map.of("action_result", "SUCCESS", "sneak", sneak));
 
             case "ATTACK":
                 return GameplayActionResult.ok("ATTACK", "Simulated attack / left click.");
@@ -451,11 +462,16 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public GameplayActionResult giveItem(String itemId, int count, String customName) {
-        return giveItem(itemId, count, customName, Collections.emptyList(), Collections.emptyMap());
+        return giveItem(itemId, count, customName, Collections.emptyList(), Collections.emptyMap(), null);
     }
 
     @Override
     public GameplayActionResult giveItem(String itemId, int count, String customName, List<String> lore, Map<String, String> customData) {
+        return giveItem(itemId, count, customName, lore, customData, null);
+    }
+
+    @Override
+    public GameplayActionResult giveItem(String itemId, int count, String customName, List<String> lore, Map<String, String> customData, String componentsSnbt) {
         if (itemId == null || itemId.isBlank()) {
             return GameplayActionResult.failed("GIVE", "Item ID cannot be empty");
         }
@@ -467,7 +483,8 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             customName != null ? customName : itemId,
             effectiveLore,
             glint,
-            Collections.emptyMap()
+            Collections.emptyMap(),
+            (componentsSnbt != null && !componentsSnbt.isBlank()) ? componentsSnbt : null
         );
 
         // Put in main hand and hotbar slot 0
@@ -483,7 +500,7 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
         if (this.health <= 6.0f) {
             // Simulate absorption rescue if medallion is equipped
             for (AccessorySlotSummary acc : this.accessories) {
-                if (acc.item() != null && (acc.item().itemId().contains("heart_of_the_sea") || (acc.item().customName() != null && acc.item().customName().contains("Medaillon")))) {
+                if (acc.item() != null && (acc.item().itemId().contains("heart_of_the_sea") || (acc.item().customName() != null && acc.item().customName().contains("Medallion")))) {
                     this.activeEffects.removeIf(e -> e.id().equals("minecraft:absorption"));
                     this.activeEffects.add(new StatusEffectSummary("minecraft:absorption", 60 * 20, 0, 60.0));
                     break;
@@ -498,7 +515,7 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
         this.health = Math.max(0.5f, health);
         if (this.health <= 6.0f) {
             for (AccessorySlotSummary acc : this.accessories) {
-                if (acc.item() != null && (acc.item().itemId().contains("heart_of_the_sea") || (acc.item().customName() != null && acc.item().customName().contains("Medaillon")))) {
+                if (acc.item() != null && (acc.item().itemId().contains("heart_of_the_sea") || (acc.item().customName() != null && acc.item().customName().contains("Medallion")))) {
                     this.activeEffects.removeIf(e -> e.id().equals("minecraft:absorption"));
                     this.activeEffects.add(new StatusEffectSummary("minecraft:absorption", 60 * 20, 0, 60.0));
                     break;
@@ -514,11 +531,22 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             return GameplayActionResult.failed("COMMAND", "Command cannot be empty");
         }
         String cleanCmd = command.replaceFirst("^/", "").trim();
+        if (cleanCmd.startsWith("fail") || cleanCmd.startsWith("unknown")) {
+            return GameplayActionResult.ok(
+                "COMMAND",
+                "Command failed: /" + cleanCmd,
+                Map.of(
+                    "feedback", List.of("Unknown or incomplete command: " + cleanCmd),
+                    "command_success", false,
+                    "command_result", 0
+                )
+            );
+        }
         if (cleanCmd.startsWith("damage")) {
             this.health = Math.max(4.0f, this.health - 15.0f);
             boolean hasMedallion = accessories.stream().anyMatch(a -> a.item() != null &&
                 (a.item().itemId().contains("heart_of_the_sea") ||
-                 (a.item().customName() != null && a.item().customName().contains("Herz-Medaillon"))));
+                 (a.item().customName() != null && a.item().customName().contains("Shield Medallion"))));
             if (hasMedallion && this.health <= 6.0f) {
                 activeEffects.removeIf(e -> e.id().equals("minecraft:absorption"));
                 activeEffects.add(new StatusEffectSummary("minecraft:absorption", 0, 1200, 60.0));
@@ -527,15 +555,100 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             activeEffects.removeIf(e -> e.id().equals("minecraft:absorption"));
             activeEffects.add(new StatusEffectSummary("minecraft:absorption", 0, 1200, 60.0));
         }
-        return GameplayActionResult.ok("COMMAND", "Simulated execution of command: /" + cleanCmd);
+        return GameplayActionResult.ok(
+            "COMMAND",
+            "Simulated execution of command: /" + cleanCmd,
+            Map.of(
+                "feedback", List.of("Executed: /" + cleanCmd),
+                "command_success", true,
+                "command_result", 1
+            )
+        );
+    }
+
+    @Override
+    public CommandBatchResult executeCommandBatch(List<String> commands, boolean stopOnError, boolean includeFeedback) {
+        if (commands == null || commands.isEmpty()) {
+            return CommandBatchResult.failed("Command list cannot be empty");
+        }
+        long startNs = System.nanoTime();
+        List<CommandExecutionResult> results = new ArrayList<>();
+        int succeeded = 0;
+        int failed = 0;
+        boolean stoppedEarly = false;
+
+        for (int i = 0; i < commands.size(); i++) {
+            String raw = commands.get(i);
+            String clean = raw == null ? "" : raw.replaceFirst("^/", "").trim();
+            if (clean.isEmpty()) {
+                failed++;
+                results.add(new CommandExecutionResult(i, clean, false, 0, List.of("Empty command")));
+                if (stopOnError) {
+                    stoppedEarly = true;
+                    break;
+                }
+                continue;
+            }
+            GameplayActionResult single = executeCommand(clean);
+            boolean ok = single.success();
+            int val = ok ? 1 : 0;
+            List<String> fb = List.of();
+            if (single.details() instanceof Map<?, ?> map) {
+                Object cs = map.get("command_success");
+                if (cs instanceof Boolean b) ok = b;
+                Object cr = map.get("command_result");
+                if (cr instanceof Number n) val = n.intValue();
+                Object fObj = map.get("feedback");
+                if (fObj instanceof List<?> list && (includeFeedback || !ok)) {
+                    List<String> tmp = new ArrayList<>();
+                    for (Object o : list) tmp.add(String.valueOf(o));
+                    fb = tmp;
+                }
+            }
+            if (ok) succeeded++;
+            else failed++;
+            results.add(new CommandExecutionResult(i, clean, ok, val, fb));
+            if (!ok && stopOnError) {
+                stoppedEarly = true;
+                break;
+            }
+        }
+        long elapsedMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+        return new CommandBatchResult(failed == 0, commands.size(), succeeded, failed, stoppedEarly, elapsedMs, results, null);
     }
 
     @Override
     public ScreenshotSummary captureScreenshot(String filenamePrefix) {
+        return captureScreenshot(filenamePrefix, "full", 24, false, false, false);
+    }
+
+    @Override
+    public ScreenshotSummary captureScreenshot(
+        String filenamePrefix,
+        String crop,
+        int cropMargin,
+        boolean annotate,
+        boolean annotateEmptySlots,
+        boolean grid
+    ) {
         String pfx = (filenamePrefix != null && !filenamePrefix.isBlank()) ? filenamePrefix : "screenshot";
         String filename = pfx + "_" + System.currentTimeMillis() + ".png";
         String path = new File("./screenshots/" + filename).getAbsolutePath();
-        return ScreenshotSummary.ok(filename, path, 1920, 1080);
+        boolean isCropped = crop != null && !"full".equalsIgnoreCase(crop) && !crop.isBlank();
+        int w = isCropped ? (176 + cropMargin * 2) : 1920;
+        int h = isCropped ? (166 + cropMargin * 2) : 1080;
+        Map<String, String> legend = new LinkedHashMap<>();
+        if (annotate && guiActive) {
+            for (GuiWidgetSummary wg : mockGuiWidgets) {
+                legend.put("W" + wg.index(), wg.tooltip() != null && !wg.tooltip().isBlank() ? wg.tooltip() : wg.text());
+            }
+            for (GuiSlotSummary sl : mockGuiSlots) {
+                if (annotateEmptySlots || (sl.item() != null && !sl.item().isEmpty())) {
+                    legend.put("S" + sl.slotId(), sl.item() != null ? sl.item().itemId() : "minecraft:air");
+                }
+            }
+        }
+        return ScreenshotSummary.okDetailed(filename, path, w, h, 1920, 1080, isCropped, annotate, 1.0, legend);
     }
 
     @Override
@@ -556,6 +669,7 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
     private volatile boolean guiActive = false;
     private volatile String mockScreenClass = null;
     private volatile String mockScreenTitle = null;
+    private volatile String mockScreenType = null;
     private final List<GuiSlotSummary> mockGuiSlots = new CopyOnWriteArrayList<>();
     private final List<GuiWidgetSummary> mockGuiWidgets = new CopyOnWriteArrayList<>();
 
@@ -570,7 +684,14 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             mockScreenTitle,
             mockGuiSlots.size(),
             new ArrayList<>(mockGuiSlots),
-            new ArrayList<>(mockGuiWidgets)
+            new ArrayList<>(mockGuiWidgets),
+            427,
+            240,
+            125,
+            37,
+            176,
+            166,
+            mockScreenType
         );
     }
 
@@ -579,13 +700,14 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
         this.guiActive = true;
         this.mockScreenClass = "InventoryScreen";
         this.mockScreenTitle = "Crafting";
+        this.mockScreenType = "minecraft:player_inventory";
         mockGuiSlots.clear();
         for (int i = 0; i < 46; i++) {
             ItemStackSummary item = (i < mainInventory.size()) ? mainInventory.get(i) : ItemStackSummary.empty();
-            mockGuiSlots.add(new GuiSlotSummary(i, 100 + (i % 9) * 18, 100 + (i / 9) * 18, item));
+            mockGuiSlots.add(new GuiSlotSummary(i, 8 + (i % 9) * 18, 18 + (i / 9) * 18, item));
         }
         mockGuiWidgets.clear();
-        mockGuiWidgets.add(new GuiWidgetSummary(0, "ButtonWidget", "Recipe Book", 80, 120, 20, 18, true, true));
+        mockGuiWidgets.add(new GuiWidgetSummary(0, "ButtonWidget", "Recipe Book", 104, 61, 20, 18, true, true, "Toggle Recipe Book", 0));
         return GameplayActionResult.ok("GUI_OPEN", "Opened InventoryScreen.");
     }
 
@@ -594,6 +716,7 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
         this.guiActive = false;
         this.mockScreenClass = null;
         this.mockScreenTitle = null;
+        this.mockScreenType = null;
         mockGuiSlots.clear();
         mockGuiWidgets.clear();
         return GameplayActionResult.ok("GUI_CLOSE", "Closed active screen.");
@@ -624,6 +747,29 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             return GameplayActionResult.failed("GUI_TEXT", "No active GUI screen open.");
         }
         return GameplayActionResult.ok("GUI_TEXT", "Entered text into active GUI: " + text);
+    }
+
+    @Override
+    public GameplayActionResult guiMouseInteract(double x, double y, int button, String action, double scrollDelta, double horizontalDelta, boolean shift, boolean ctrl) {
+        if (!guiActive) {
+            return GameplayActionResult.failed("GUI_MOUSE", "No active GUI screen open.");
+        }
+        String act = action != null ? action.toUpperCase(Locale.ROOT) : "CLICK";
+        return GameplayActionResult.ok(
+            "GUI_MOUSE",
+            "Executed " + act + " at (" + x + ", " + y + ") button=" + button + " shift=" + shift + " ctrl=" + ctrl,
+            Map.of(
+                "handled", true,
+                "action", act,
+                "button", button,
+                "x", x,
+                "y", y,
+                "shift", shift,
+                "ctrl", ctrl,
+                "screen_before", mockScreenClass != null ? mockScreenClass : "",
+                "screen_after", mockScreenClass != null ? mockScreenClass : ""
+            )
+        );
     }
 
     @Override
@@ -677,6 +823,22 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             PerceptionMetadata.verified(getDimension(), "MOCK")
         ));
         return GameplayActionResult.ok("PLACE", "Placed held block against (" + x + ", " + y + ", " + z + ") face=" + face);
+    }
+
+    @Override
+    public GameplayActionResult interactBlock(int x, int y, int z, String face, String hand, boolean sneak, boolean insideBlock) {
+        String f = (face != null && !face.isBlank()) ? face.toLowerCase(Locale.ROOT) : "up";
+        String h = (hand != null && !hand.isBlank()) ? hand.toUpperCase(Locale.ROOT) : "MAIN_HAND";
+        return GameplayActionResult.ok(
+            "INTERACT_BLOCK",
+            "Interacted with block at (" + x + ", " + y + ", " + z + ") face=" + f + " hand=" + h + " sneak=" + sneak,
+            Map.of(
+                "action_result", "SUCCESS",
+                "sneak", sneak,
+                "hand", h,
+                "face", f
+            )
+        );
     }
 
     @Override
@@ -828,7 +990,11 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             chestSlots,
             null, null, null, null, null, null,
             List.of(),
-            PerceptionMetadata.verified("minecraft:overworld", "MOCK")
+            PerceptionMetadata.verified("minecraft:overworld", "MOCK"),
+            "{id:\"minecraft:chest\",x:104,y:64,z:-200}",
+            "{\"id\":\"minecraft:chest\",\"x\":104,\"y\":64,\"z\":-200}",
+            "VANILLA_INVENTORY",
+            null
         );
         mockContainers.put("104:64:-200", chestSummary);
         mockBlocks.put("104:64:-200", new BlockInspectionSummary(
@@ -860,7 +1026,11 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             furnaceSlots,
             50, 200, 120, 1600, null, null,
             List.of(),
-            PerceptionMetadata.verified("minecraft:overworld", "MOCK")
+            PerceptionMetadata.verified("minecraft:overworld", "MOCK"),
+            "{id:\"minecraft:furnace\",BurnTime:120s,CookTime:50s,CookTimeTotal:200s}",
+            "{\"id\":\"minecraft:furnace\",\"BurnTime\":120,\"CookTime\":50,\"CookTimeTotal\":200}",
+            "VANILLA_INVENTORY",
+            null
         );
         mockContainers.put("105:64:-200", furnaceSummary);
         mockBlocks.put("105:64:-200", new BlockInspectionSummary(
@@ -894,6 +1064,41 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             "minecraft:pickaxe",
             new ChunkLocationSummary(6, -13, true),
             PerceptionMetadata.verified("minecraft:overworld", "MOCK")
+        ));
+
+        // 6b. Non-container BlockEntity: minecraft:beacon at (107, 64, -200)
+        mockContainers.put("107:64:-200", new ContainerInspectionSummary(
+            new Position3D(107, 64, -200),
+            "minecraft:beacon",
+            "minecraft:beacon",
+            0,
+            List.of(),
+            null, null, null, null, null, null,
+            List.of(),
+            PerceptionMetadata.verified("minecraft:overworld", "MOCK"),
+            "{id:\"minecraft:beacon\",Levels:4,Primary:1,x:107,y:64,z:-200}",
+            "{\"id\":\"minecraft:beacon\",\"Levels\":4,\"Primary\":1,\"x\":107,\"y\":64,\"z\":-200}",
+            "BLOCK_ENTITY_ONLY",
+            null
+        ));
+
+        // 6c. Fabric Transfer API Storage: toms_storage:inventory_connector at (109, 64, -200)
+        mockContainers.put("109:64:-200", new ContainerInspectionSummary(
+            new Position3D(109, 64, -200),
+            "toms_storage:inventory_connector",
+            "Tom's Inventory Connector",
+            288,
+            List.of(
+                new ContainerSlotSummary(0, "minecraft:iron_ingot", 256, 256, "Iron Ingot", List.of(), Map.of()),
+                new ContainerSlotSummary(42, "minecraft:oak_planks", 512, 512, "Oak Planks", List.of(), Map.of())
+            ),
+            null, null, null, null, null, null,
+            List.of(),
+            PerceptionMetadata.verified("minecraft:overworld", "MOCK"),
+            "{id:\"toms_storage:inventory_connector\",x:109,y:64,z:-200}",
+            "{\"id\":\"toms_storage:inventory_connector\",\"x\":109,\"y\":64,\"z\":-200}",
+            "FABRIC_TRANSFER_API",
+            "up"
         ));
 
         // 7. Mob: Zombie at (105.0, 64.0, -195.0)
@@ -1114,17 +1319,79 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public ContainerInspectionSummary inspectContainer(int x, int y, int z) {
+        return inspectContainer(x, y, z, null, false);
+    }
+
+    @Override
+    public ContainerInspectionSummary inspectContainer(int x, int y, int z, String side, boolean includeNbt) {
         String key = x + ":" + y + ":" + z;
         ContainerInspectionSummary c = mockContainers.get(key);
         if (c != null) {
-            return c;
+            if ("BLOCK_ENTITY_ONLY".equals(c.storageSource())) {
+                return ContainerInspectionSummary.notAccessible(new Position3D(x, y, z), getDimension(), "No container or Transfer API storage at position");
+            }
+            String resolvedSide = c.storageSide();
+            if (side != null && !side.isBlank() && "FABRIC_TRANSFER_API".equals(c.storageSource())) {
+                resolvedSide = side.trim().toLowerCase(Locale.ROOT);
+            }
+            return new ContainerInspectionSummary(
+                c.position(),
+                c.blockEntityType(),
+                c.customName(),
+                c.size(),
+                c.slots(),
+                c.cookTime(),
+                c.cookTimeTotal(),
+                c.burnTime(),
+                c.fuelTime(),
+                c.energyStored(),
+                c.energyMax(),
+                c.fluids(),
+                c.metadata(),
+                includeNbt ? c.nbtSnbt() : null,
+                includeNbt ? c.nbtJson() : null,
+                c.storageSource(),
+                resolvedSide
+            );
         }
         return ContainerInspectionSummary.notAccessible(new Position3D(x, y, z), getDimension(), "No container block entity at position");
     }
 
     @Override
     public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z) {
-        return inspectContainer(x, y, z);
+        return inspectBlockEntity(x, y, z, null);
+    }
+
+    @Override
+    public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z, String side) {
+        String key = x + ":" + y + ":" + z;
+        ContainerInspectionSummary c = mockContainers.get(key);
+        if (c != null) {
+            String resolvedSide = c.storageSide();
+            if (side != null && !side.isBlank() && "FABRIC_TRANSFER_API".equals(c.storageSource())) {
+                resolvedSide = side.trim().toLowerCase(Locale.ROOT);
+            }
+            return new ContainerInspectionSummary(
+                c.position(),
+                c.blockEntityType(),
+                c.customName(),
+                c.size(),
+                c.slots(),
+                c.cookTime(),
+                c.cookTimeTotal(),
+                c.burnTime(),
+                c.fuelTime(),
+                c.energyStored(),
+                c.energyMax(),
+                c.fluids(),
+                c.metadata(),
+                c.nbtSnbt(),
+                c.nbtJson(),
+                c.storageSource(),
+                resolvedSide
+            );
+        }
+        return ContainerInspectionSummary.notAccessible(new Position3D(x, y, z), getDimension(), "No block entity at position");
     }
 
     @Override
@@ -1667,6 +1934,349 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
         return testHarness.evaluateAssertion(request, actual, 105, getDimension());
     }
 
+    // --- Bridge 5.0 Mock Implementations (guiAct, Checkpoints, TickControl, MixinInspector, LiveErrors) ---
+
+    private record MockCheckpointData(
+        WorldCheckpointSummary summary,
+        Map<String, BlockInspectionSummary> blocks,
+        Map<String, ContainerInspectionSummary> containers,
+        float health,
+        int foodLevel,
+        double posX,
+        double posY,
+        double posZ,
+        ItemStackSummary mainHand,
+        ItemStackSummary offHand,
+        List<ItemStackSummary> mainInventory
+    ) {}
+
+    private final Map<String, MockCheckpointData> mockCheckpoints = new ConcurrentHashMap<>();
+    private volatile boolean mockTickFrozen = false;
+    private volatile boolean mockTickSprinting = false;
+    private volatile float mockTickRate = 20.0f;
+    private volatile long mockWorldTime = 1000L;
+
+    @Override
+    public GuiActResult guiAct(
+        String selector,
+        int button,
+        String action,
+        double scrollDelta,
+        double horizontalDelta,
+        boolean shift,
+        boolean ctrl,
+        int waitTicks
+    ) {
+        if (!guiActive) {
+            return GuiActResult.failed(selector, "No active GUI screen open.");
+        }
+        if (selector == null || selector.isBlank()) {
+            return GuiActResult.failed(selector, "Selector cannot be empty.");
+        }
+        String sel = selector.trim();
+        String lower = sel.toLowerCase(Locale.ROOT);
+        String screenBefore = mockScreenClass != null ? mockScreenClass : "";
+
+        if (lower.startsWith("tooltip~=")) {
+            String needle = sel.substring("tooltip~=".length()).trim().toLowerCase(Locale.ROOT);
+            for (GuiWidgetSummary w : mockGuiWidgets) {
+                if (w.tooltip() != null && w.tooltip().toLowerCase(Locale.ROOT).contains(needle)) {
+                    double cx = w.x() + w.width() / 2.0;
+                    double cy = w.y() + w.height() / 2.0;
+                    guiMouseInteract(cx, cy, button, action, scrollDelta, horizontalDelta, shift, ctrl);
+                    return new GuiActResult(true, selector, "widget", cx, cy, true, screenBefore, screenBefore, mockScreenType, w.tooltip(), w.tooltip(), List.of(), null);
+                }
+            }
+            return GuiActResult.failed(selector, "No widget matching tooltip: " + needle);
+        }
+        if (lower.startsWith("text~=")) {
+            String needle = sel.substring("text~=".length()).trim().toLowerCase(Locale.ROOT);
+            for (GuiWidgetSummary w : mockGuiWidgets) {
+                if (w.text() != null && w.text().toLowerCase(Locale.ROOT).contains(needle)) {
+                    double cx = w.x() + w.width() / 2.0;
+                    double cy = w.y() + w.height() / 2.0;
+                    guiMouseInteract(cx, cy, button, action, scrollDelta, horizontalDelta, shift, ctrl);
+                    return new GuiActResult(true, selector, "widget", cx, cy, true, screenBefore, screenBefore, mockScreenType, w.tooltip(), w.tooltip(), List.of(), null);
+                }
+            }
+            return GuiActResult.failed(selector, "No widget matching text: " + needle);
+        }
+        if (lower.startsWith("widget:index=")) {
+            int idx = Integer.parseInt(sel.substring("widget:index=".length()).trim());
+            for (GuiWidgetSummary w : mockGuiWidgets) {
+                if (w.index() == idx) {
+                    double cx = w.x() + w.width() / 2.0;
+                    double cy = w.y() + w.height() / 2.0;
+                    guiMouseInteract(cx, cy, button, action, scrollDelta, horizontalDelta, shift, ctrl);
+                    return new GuiActResult(true, selector, "widget", cx, cy, true, screenBefore, screenBefore, mockScreenType, w.tooltip(), w.tooltip(), List.of(), null);
+                }
+            }
+            return GuiActResult.failed(selector, "No widget at index " + idx);
+        }
+        if (lower.startsWith("slot:item=") || lower.startsWith("slot:")) {
+            GuiSlotSummary targetSlot = null;
+            if (lower.startsWith("slot:item=")) {
+                String itemNeedle = sel.substring("slot:item=".length()).trim().toLowerCase(Locale.ROOT);
+                for (GuiSlotSummary s : mockGuiSlots) {
+                    if (s.item() != null && !s.item().isEmpty() && s.item().itemId().toLowerCase(Locale.ROOT).contains(itemNeedle)) {
+                        targetSlot = s;
+                        break;
+                    }
+                }
+            } else {
+                int slotId = Integer.parseInt(sel.substring("slot:".length()).trim());
+                for (GuiSlotSummary s : mockGuiSlots) {
+                    if (s.slotId() == slotId) {
+                        targetSlot = s;
+                        break;
+                    }
+                }
+            }
+            if (targetSlot == null) {
+                return GuiActResult.failed(selector, "No slot matching " + selector);
+            }
+            double sx = 125.0 + targetSlot.x() + 8.0;
+            double sy = 37.0 + targetSlot.y() + 8.0;
+            List<Map<String, Object>> deltas = new ArrayList<>();
+            if (shift && targetSlot.item() != null && !targetSlot.item().isEmpty()) {
+                int fromId = targetSlot.slotId();
+                int toId = fromId == 0 ? 9 : 0;
+                ItemStackSummary movedItem = targetSlot.item();
+                int fromIdx = mockGuiSlots.indexOf(targetSlot);
+                if (fromIdx >= 0) {
+                    mockGuiSlots.set(fromIdx, new GuiSlotSummary(fromId, targetSlot.x(), targetSlot.y(), ItemStackSummary.empty()));
+                }
+                for (int j = 0; j < mockGuiSlots.size(); j++) {
+                    if (mockGuiSlots.get(j).slotId() == toId) {
+                        GuiSlotSummary dest = mockGuiSlots.get(j);
+                        mockGuiSlots.set(j, new GuiSlotSummary(toId, dest.x(), dest.y(), movedItem));
+                        break;
+                    }
+                }
+                deltas.add(Map.of("slot_id", fromId, "before_item", movedItem.itemId(), "before_count", movedItem.count(), "after_item", "minecraft:air", "after_count", 0));
+                deltas.add(Map.of("slot_id", toId, "before_item", "minecraft:air", "before_count", 0, "after_item", movedItem.itemId(), "after_count", movedItem.count()));
+            }
+            return new GuiActResult(true, selector, "slot", sx, sy, true, screenBefore, screenBefore, mockScreenType, null, null, deltas, null);
+        }
+        return GuiActResult.failed(selector, "Unsupported selector syntax: " + selector);
+    }
+
+    @Override
+    public WorldCheckpointSummary createWorldCheckpoint(
+        String checkpointId,
+        int minX,
+        int minY,
+        int minZ,
+        int maxX,
+        int maxY,
+        int maxZ,
+        boolean includePlayer
+    ) {
+        String id = (checkpointId == null || checkpointId.isBlank()) ? "cp_" + System.currentTimeMillis() : checkpointId.trim();
+        Map<String, BlockInspectionSummary> snapBlocks = new LinkedHashMap<>();
+        Map<String, ContainerInspectionSummary> snapContainers = new LinkedHashMap<>();
+        int count = 0;
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    String key = x + ":" + y + ":" + z;
+                    count++;
+                    if (mockBlocks.containsKey(key)) {
+                        snapBlocks.put(key, mockBlocks.get(key));
+                    }
+                    if (mockContainers.containsKey(key)) {
+                        snapContainers.put(key, mockContainers.get(key));
+                    }
+                }
+            }
+        }
+        WorldCheckpointSummary summary = new WorldCheckpointSummary(
+            id,
+            new Position3D(minX, minY, minZ),
+            new Position3D(maxX, maxY, maxZ),
+            count,
+            snapContainers.size(),
+            includePlayer,
+            mockWorldTime,
+            System.currentTimeMillis(),
+            true,
+            null
+        );
+        mockCheckpoints.put(id, new MockCheckpointData(
+            summary,
+            snapBlocks,
+            snapContainers,
+            health,
+            foodLevel,
+            posX,
+            posY,
+            posZ,
+            mainHand,
+            offHand,
+            new ArrayList<>(mainInventory)
+        ));
+        return summary;
+    }
+
+    @Override
+    public WorldRollbackResult rollbackWorldCheckpoint(String checkpointId) {
+        long startNs = System.nanoTime();
+        MockCheckpointData cp = mockCheckpoints.get(checkpointId);
+        if (cp == null) {
+            return WorldRollbackResult.failed(checkpointId, "Checkpoint not found: " + checkpointId);
+        }
+        WorldCheckpointSummary s = cp.summary();
+        int restoredBlocks = 0;
+        for (int x = (int) s.minPos().x(); x <= (int) s.maxPos().x(); x++) {
+            for (int y = (int) s.minPos().y(); y <= (int) s.maxPos().y(); y++) {
+                for (int z = (int) s.minPos().z(); z <= (int) s.maxPos().z(); z++) {
+                    String key = x + ":" + y + ":" + z;
+                    BlockInspectionSummary origBlock = cp.blocks().get(key);
+                    if (origBlock != null) {
+                        mockBlocks.put(key, origBlock);
+                    } else {
+                        mockBlocks.remove(key);
+                    }
+                    ContainerInspectionSummary origCont = cp.containers().get(key);
+                    if (origCont != null) {
+                        mockContainers.put(key, origCont);
+                    } else {
+                        mockContainers.remove(key);
+                    }
+                    restoredBlocks++;
+                }
+            }
+        }
+        if (s.includesPlayer()) {
+            this.health = cp.health();
+            this.foodLevel = cp.foodLevel();
+            this.posX = cp.posX();
+            this.posY = cp.posY();
+            this.posZ = cp.posZ();
+            this.mainHand = cp.mainHand();
+            this.offHand = cp.offHand();
+            this.mainInventory.clear();
+            this.mainInventory.addAll(cp.mainInventory());
+        }
+        long ms = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+        return new WorldRollbackResult(true, checkpointId, restoredBlocks, cp.containers().size(), s.includesPlayer(), 0, ms, null);
+    }
+
+    @Override
+    public List<WorldCheckpointSummary> listWorldCheckpoints() {
+        List<WorldCheckpointSummary> list = new ArrayList<>();
+        for (MockCheckpointData cp : mockCheckpoints.values()) {
+            list.add(cp.summary());
+        }
+        return list;
+    }
+
+    @Override
+    public TickControlResult controlTicks(String action, int ticks, float rate, boolean wait) {
+        String act = action != null && !action.isBlank() ? action.trim().toUpperCase(Locale.ROOT) : "STATUS";
+        int advanced = 0;
+        switch (act) {
+            case "FREEZE" -> this.mockTickFrozen = true;
+            case "UNFREEZE" -> {
+                this.mockTickFrozen = false;
+                this.mockTickSprinting = false;
+            }
+            case "STEP" -> {
+                int stepCount = Math.max(1, ticks);
+                this.mockWorldTime += stepCount;
+                advanced = stepCount;
+            }
+            case "SPRINT" -> {
+                int sprintCount = Math.max(1, ticks);
+                this.mockWorldTime += sprintCount;
+                advanced = sprintCount;
+                this.mockTickSprinting = !wait;
+            }
+            case "RATE" -> this.mockTickRate = Math.max(1.0f, rate);
+            case "STATUS" -> {}
+            default -> {
+                return TickControlResult.failed(act, "Unsupported tick action: " + act);
+            }
+        }
+        return new TickControlResult(
+            true,
+            act,
+            mockTickFrozen,
+            false,
+            mockTickSprinting,
+            mockTickRate,
+            mockWorldTime,
+            advanced,
+            "Tick action " + act + " applied",
+            null
+        );
+    }
+
+    @Override
+    public MixinInspectionPayloads.MixinInspectionResponse inspectMixins(String targetClass, String modIdFilter) {
+        String target = (targetClass != null && !targetClass.isBlank()) ? targetClass.trim() : "HandledScreen";
+        List<MixinInspectionPayloads.AppliedMixinInfo> all = List.of(
+            new MixinInspectionPayloads.AppliedMixinInfo(
+                "net.engineeringbridge.mixin.HandledScreenAccessor",
+                "HandledScreenAccessor",
+                "minecraft_bridge.mixins.json",
+                "minecraft_bridge",
+                1000,
+                "DEFAULT",
+                List.of("net/minecraft/client/gui/screen/ingame/HandledScreen")
+            ),
+            new MixinInspectionPayloads.AppliedMixinInfo(
+                "net.engineeringbridge.mixin.InputUtilModifierMixin",
+                "InputUtilModifierMixin",
+                "minecraft_bridge.mixins.json",
+                "minecraft_bridge",
+                1000,
+                "DEFAULT",
+                List.of("net/minecraft/client/util/InputUtil")
+            ),
+            new MixinInspectionPayloads.AppliedMixinInfo(
+                "net.engineeringbridge.mixin.FrametimeRenderMixin",
+                "FrametimeRenderMixin",
+                "minecraft_bridge.mixins.json",
+                "minecraft_bridge",
+                1000,
+                "DEFAULT",
+                List.of("net/minecraft/client/MinecraftClient")
+            ),
+            new MixinInspectionPayloads.AppliedMixinInfo(
+                "net.engineeringbridge.mixin.ClientConnectionPacketMixin",
+                "ClientConnectionPacketMixin",
+                "minecraft_bridge.mixins.json",
+                "minecraft_bridge",
+                1000,
+                "DEFAULT",
+                List.of("net/minecraft/network/ClientConnection")
+            )
+        );
+        List<MixinInspectionPayloads.AppliedMixinInfo> filtered = new ArrayList<>();
+        for (MixinInspectionPayloads.AppliedMixinInfo info : all) {
+            boolean targetMatch = target.equals("*")
+                || info.targets().stream().anyMatch(t -> t.toLowerCase(Locale.ROOT).contains(target.toLowerCase(Locale.ROOT)));
+            boolean modMatch = modIdFilter == null || modIdFilter.isBlank()
+                || modIdFilter.equalsIgnoreCase(info.ownerModId());
+            if (targetMatch && modMatch) {
+                filtered.add(info);
+            }
+        }
+        return new MixinInspectionPayloads.MixinInspectionResponse(
+            target,
+            target,
+            filtered.size(),
+            filtered,
+            null
+        );
+    }
+
+    @Override
+    public List<LiveErrorRingBuffer.CapturedError> queryLiveErrors(long sinceId, int limit) {
+        return BridgeRuntimeHooks.getErrorBuffer().query(sinceId, limit);
+    }
+
     @Override
     public TemporalStateSnapshot captureTemporalSnapshot(String snapshotId) {
         String sId = snapshotId != null ? snapshotId : "snap_" + System.currentTimeMillis();
@@ -1689,5 +2299,189 @@ public class MockMinecraftAdapter implements MinecraftAdapter {
             captureTemporalSnapshot("baseline_02");
         }
         return temporalManager.getTimeline(sinceTick, limit, getDimension());
+    }
+
+    // --- Bridge 5.1 Live Creative Studio Mock Implementations ---
+
+    private final Map<String, String> mockShaderOptions = new ConcurrentHashMap<>(
+        Map.of("SHADOW_RES", "1024", "BLOOM", "true", "TONEMAP", "ACES")
+    );
+    private volatile String mockStudioStoredError = null;
+    private volatile List<StudioPayloads.ShaderErrorDetail> mockStudioParsedErrors = List.of();
+    private final Set<String> mockEnabledResourcePacks = ConcurrentHashMap.newKeySet();
+    private final Set<String> mockAvailableResourcePacks = ConcurrentHashMap.newKeySet();
+    private final Set<String> mockEnabledDataPacks = ConcurrentHashMap.newKeySet();
+    private final Set<String> mockAvailableDataPacks = ConcurrentHashMap.newKeySet();
+
+    private void ensureMockPacksInitialized() {
+        if (mockAvailableResourcePacks.isEmpty()) {
+            mockAvailableResourcePacks.addAll(List.of("vanilla", "fabric", "file/Studio_Test_RP"));
+            mockEnabledResourcePacks.addAll(List.of("vanilla", "fabric"));
+        }
+        if (mockAvailableDataPacks.isEmpty()) {
+            mockAvailableDataPacks.addAll(List.of("vanilla", "fabric", "file/studio_test_dp"));
+            mockEnabledDataPacks.addAll(List.of("vanilla", "fabric"));
+        }
+    }
+
+    @Override
+    public StudioPayloads.ShaderStatusSummary getStudioShaderStatus() {
+        boolean iris = true;
+        boolean usingIris = this.shadersActive && this.mockStudioStoredError == null;
+        String pipeCls = usingIris ? "IrisRenderingPipeline" : "VanillaRenderingPipeline";
+        return new StudioPayloads.ShaderStatusSummary(
+            iris,
+            this.shadersActive,
+            this.shaderPack,
+            pipeCls,
+            usingIris,
+            false,
+            "CUSTOM",
+            new TreeMap<>(mockShaderOptions),
+            List.of("Studio_Dev_Shader", "ComplementaryReimagined_r5.9.3.zip"),
+            mockStudioStoredError,
+            mockStudioParsedErrors
+        );
+    }
+
+    @Override
+    public StudioPayloads.ShaderReloadResult reloadStudioShader(
+        String packName,
+        Boolean enabled,
+        Map<String, String> optionOverrides,
+        boolean resetOptions
+    ) {
+        if (resetOptions) {
+            mockShaderOptions.clear();
+            mockShaderOptions.putAll(Map.of("SHADOW_RES", "1024", "BLOOM", "true", "TONEMAP", "ACES"));
+        }
+        Map<String, String> applied = new LinkedHashMap<>();
+        if (optionOverrides != null && !optionOverrides.isEmpty()) {
+            mockShaderOptions.putAll(optionOverrides);
+            applied.putAll(optionOverrides);
+        }
+
+        if (packName != null) {
+            String trimmed = packName.trim();
+            if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("OFF") || trimmed.equalsIgnoreCase("NONE")) {
+                this.shadersActive = false;
+            } else {
+                this.shaderPack = trimmed;
+                this.shadersActive = enabled == null || enabled;
+            }
+        } else if (enabled != null) {
+            this.shadersActive = enabled;
+        }
+
+        String lowerPack = this.shaderPack != null ? this.shaderPack.toLowerCase(Locale.ROOT) : "";
+        boolean forceError = lowerPack.contains("broken")
+            || "true".equalsIgnoreCase(mockShaderOptions.get("FORCE_COMPILE_ERROR"));
+
+        if (this.shadersActive && forceError) {
+            String rawErr = "Error compiling fragment shader /shaders/gbuffers_terrain.fsh\n"
+                + "0(42) : error C1008: undefined variable \"brokenUniform\"";
+            List<StudioPayloads.ShaderErrorDetail> parsed = GlslErrorParser.parse(List.of(rawErr));
+            this.mockStudioStoredError = rawErr;
+            this.mockStudioParsedErrors = parsed;
+            return new StudioPayloads.ShaderReloadResult(
+                false,
+                this.shaderPack,
+                18L,
+                "VanillaRenderingPipeline",
+                false,
+                true,
+                rawErr,
+                parsed,
+                List.of("[ERROR/Iris] Shader compilation failed; falling back to vanilla pipeline"),
+                applied,
+                rawErr
+            );
+        }
+
+        this.mockStudioStoredError = null;
+        this.mockStudioParsedErrors = List.of();
+        boolean usingIris = this.shadersActive;
+        return new StudioPayloads.ShaderReloadResult(
+            true,
+            this.shaderPack,
+            12L,
+            usingIris ? "IrisRenderingPipeline" : "VanillaRenderingPipeline",
+            usingIris,
+            false,
+            null,
+            List.of(),
+            List.of(),
+            applied,
+            null
+        );
+    }
+
+    @Override
+    public StudioPayloads.PacksListSummary listStudioPacks() {
+        ensureMockPacksInitialized();
+        List<StudioPayloads.PackEntry> rps = new ArrayList<>();
+        for (String id : mockAvailableResourcePacks) {
+            rps.add(new StudioPayloads.PackEntry(id, id, mockEnabledResourcePacks.contains(id), "vanilla".equals(id), "RESOURCE"));
+        }
+        List<StudioPayloads.PackEntry> dps = new ArrayList<>();
+        for (String id : mockAvailableDataPacks) {
+            dps.add(new StudioPayloads.PackEntry(id, id, mockEnabledDataPacks.contains(id), "vanilla".equals(id), "DATA"));
+        }
+        rps.sort(Comparator.comparing(StudioPayloads.PackEntry::id));
+        dps.sort(Comparator.comparing(StudioPayloads.PackEntry::id));
+        return new StudioPayloads.PacksListSummary(rps, dps, "./resourcepacks", "./datapacks");
+    }
+
+    @Override
+    public StudioPayloads.PackReloadResult applyStudioResourcePacks(
+        List<String> enablePacks,
+        List<String> disablePacks,
+        boolean reload
+    ) {
+        ensureMockPacksInitialized();
+        if (disablePacks != null) {
+            for (String p : disablePacks) {
+                if (!"vanilla".equals(p)) {
+                    mockEnabledResourcePacks.remove(p);
+                }
+            }
+        }
+        if (enablePacks != null) {
+            for (String p : enablePacks) {
+                if (p != null && !p.isBlank()) {
+                    mockAvailableResourcePacks.add(p);
+                    mockEnabledResourcePacks.add(p);
+                }
+            }
+        }
+        List<String> enabledList = new ArrayList<>(mockEnabledResourcePacks);
+        Collections.sort(enabledList);
+        return new StudioPayloads.PackReloadResult(true, "RESOURCE", reload ? 14L : 1L, enabledList, List.of(), List.of(), null);
+    }
+
+    @Override
+    public StudioPayloads.PackReloadResult reloadStudioDataPacks(
+        List<String> enablePacks,
+        List<String> disablePacks
+    ) {
+        ensureMockPacksInitialized();
+        if (disablePacks != null) {
+            for (String p : disablePacks) {
+                if (!"vanilla".equals(p)) {
+                    mockEnabledDataPacks.remove(p);
+                }
+            }
+        }
+        if (enablePacks != null) {
+            for (String p : enablePacks) {
+                if (p != null && !p.isBlank()) {
+                    mockAvailableDataPacks.add(p);
+                    mockEnabledDataPacks.add(p);
+                }
+            }
+        }
+        List<String> enabledList = new ArrayList<>(mockEnabledDataPacks);
+        Collections.sort(enabledList);
+        return new StudioPayloads.PackReloadResult(true, "DATA", 9L, enabledList, List.of(), List.of(), null);
     }
 }

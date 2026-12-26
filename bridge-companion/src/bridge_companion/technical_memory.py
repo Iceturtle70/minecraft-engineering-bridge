@@ -1,4 +1,4 @@
-"""Technical Memory Engine for Minecraft Engineering Bridge 4.1.
+"""Technical Memory Engine for Minecraft Engineering Bridge 5.1.
 
 Tracks test executions, failure signatures, regression metrics, empirical evidence records,
 and capability verification histories with bounded retention and privacy scrubbing.
@@ -9,18 +9,18 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class FailureSignature:
     test_name: str
     error_message: str
-    assertion_type: Optional[str] = None
-    target: Optional[str] = None
-    tick: Optional[int] = None
+    assertion_type: str | None = None
+    target: str | None = None
+    tick: int | None = None
 
 
 @dataclass
@@ -30,10 +30,10 @@ class EvidenceRecord:
     claim: str
     evidence_type: str  # TEST_ASSERTION, MOD_TRACE, TEMPORAL_SNAPSHOT, PERFORMANCE_METRIC, ROOT_CAUSE
     status: str  # CONFIRMED, PROBABLE, HYPOTHETICAL, REFUTED
-    git_commit: Optional[str] = None
-    trace_id: Optional[str] = None
-    snapshot_hash: Optional[str] = None
-    data: Dict[str, Any] = field(default_factory=dict)
+    git_commit: str | None = None
+    trace_id: str | None = None
+    snapshot_hash: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -41,16 +41,16 @@ class RunRecord:
     run_id: str
     timestamp: str
     suite_name: str
-    git_commit: Optional[str]
+    git_commit: str | None
     total_tests: int
     passed_tests: int
     failed_tests: int
     duration_seconds: float
-    mean_mspt: Optional[float] = None
-    tps: Optional[float] = None
-    failures: List[Dict[str, Any]] = field(default_factory=list)
-    capabilities_verified: List[str] = field(default_factory=list)
-    evidence_ids: List[str] = field(default_factory=list)
+    mean_mspt: float | None = None
+    tps: float | None = None
+    failures: list[dict[str, Any]] = field(default_factory=list)
+    capabilities_verified: list[str] = field(default_factory=list)
+    evidence_ids: list[str] = field(default_factory=list)
 
 
 def _scrub_sensitive_info(val: Any) -> Any:
@@ -75,12 +75,12 @@ def _scrub_sensitive_info(val: Any) -> Any:
 class TechnicalMemoryEngine:
     """Manages persistent technical memory, empirical evidence, and regression detection."""
 
-    def __init__(self, memory_path: Optional[Path] = None, max_runs: int = 200, max_evidence: int = 500):
+    def __init__(self, memory_path: Path | None = None, max_runs: int = 200, max_evidence: int = 500):
         self.memory_path = memory_path or Path("./technical_memory.json")
         self.max_runs = max_runs
         self.max_evidence = max_evidence
-        self.records: List[RunRecord] = []
-        self.evidence: List[EvidenceRecord] = []
+        self.records: list[RunRecord] = []
+        self.evidence: list[EvidenceRecord] = []
         self._load()
 
     def _load(self) -> None:
@@ -102,8 +102,8 @@ class TechnicalMemoryEngine:
                 self.evidence = self.evidence[-self.max_evidence :]
 
             data = {
-                "version": "4.1.0",
-                "last_updated": datetime.now(timezone.utc).isoformat(),
+                "version": "5.1.0",
+                "last_updated": datetime.now(UTC).isoformat(),
                 "total_runs": len(self.records),
                 "total_evidence": len(self.evidence),
                 "runs": [asdict(r) for r in self.records],
@@ -123,16 +123,16 @@ class TechnicalMemoryEngine:
         passed: int,
         failed: int,
         duration: float,
-        git_commit: Optional[str] = None,
-        mean_mspt: Optional[float] = None,
-        tps: Optional[float] = None,
-        failures: Optional[List[FailureSignature]] = None,
-        capabilities: Optional[List[str]] = None,
-        evidence_ids: Optional[List[str]] = None,
+        git_commit: str | None = None,
+        mean_mspt: float | None = None,
+        tps: float | None = None,
+        failures: list[FailureSignature] | None = None,
+        capabilities: list[str] | None = None,
+        evidence_ids: list[str] | None = None,
     ) -> RunRecord:
         record = RunRecord(
             run_id=run_id,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             suite_name=suite_name,
             git_commit=git_commit,
             total_tests=total,
@@ -153,20 +153,20 @@ class TechnicalMemoryEngine:
         self,
         claim: str,
         evidence_type: str,
-        data: Dict[str, Any],
+        data: dict[str, Any],
         status: str = "CONFIRMED",
-        git_commit: Optional[str] = None,
-        trace_id: Optional[str] = None,
-        snapshot_hash: Optional[str] = None,
-        evidence_id: Optional[str] = None,
+        git_commit: str | None = None,
+        trace_id: str | None = None,
+        snapshot_hash: str | None = None,
+        evidence_id: str | None = None,
     ) -> EvidenceRecord:
         """Stores an empirical evidence record linking claims to concrete diagnostic data."""
         if not evidence_id:
-            evidence_id = f"ev_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+            evidence_id = f"ev_{int(datetime.now(UTC).timestamp() * 1000)}"
 
         record = EvidenceRecord(
             evidence_id=evidence_id,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             claim=claim,
             evidence_type=evidence_type,
             status=status,
@@ -179,7 +179,7 @@ class TechnicalMemoryEngine:
         self.save()
         return record
 
-    def check_regression(self, current_mean_mspt: float, threshold_percent: float = 20.0) -> Optional[Dict[str, Any]]:
+    def check_regression(self, current_mean_mspt: float, threshold_percent: float = 20.0) -> dict[str, Any] | None:
         """Compares current mean MSPT with baseline from previous successful runs."""
         mspts = [r.mean_mspt for r in self.records if r.failed_tests == 0 and r.mean_mspt is not None]
         if not mspts:
@@ -200,12 +200,12 @@ class TechnicalMemoryEngine:
 
     def query_evidence(
         self,
-        query: Optional[str] = None,
-        evidence_type: Optional[str] = None,
-        status: Optional[str] = None,
+        query: str | None = None,
+        evidence_type: str | None = None,
+        status: str | None = None,
         limit: int = 50,
-    ) -> List[EvidenceRecord]:
-        results: List[EvidenceRecord] = []
+    ) -> list[EvidenceRecord]:
+        results: list[EvidenceRecord] = []
         q = query.lower() if query else None
 
         for ev in reversed(self.evidence):
@@ -222,12 +222,12 @@ class TechnicalMemoryEngine:
 
     def query_runs(
         self,
-        suite_name: Optional[str] = None,
-        git_commit: Optional[str] = None,
+        suite_name: str | None = None,
+        git_commit: str | None = None,
         only_failures: bool = False,
         limit: int = 50,
-    ) -> List[RunRecord]:
-        results: List[RunRecord] = []
+    ) -> list[RunRecord]:
+        results: list[RunRecord] = []
         for r in reversed(self.records):
             if suite_name and suite_name.lower() not in r.suite_name.lower():
                 continue
@@ -240,9 +240,9 @@ class TechnicalMemoryEngine:
                 break
         return results
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         return {
-            "version": "4.1.0",
+            "version": "5.1.0",
             "total_runs": len(self.records),
             "total_evidence": len(self.evidence),
             "latest_run": asdict(self.records[-1]) if self.records else None,
@@ -252,8 +252,8 @@ class TechnicalMemoryEngine:
     def export_markdown_report(self) -> str:
         """Exports a human and agent-readable summary of memory and recent evidence."""
         lines = [
-            "# Technical Memory & Evidence Report (Bridge 4.1)",
-            f"- **Last Updated:** {datetime.now(timezone.utc).isoformat()}",
+            "# Technical Memory & Evidence Report (Bridge 5.1)",
+            f"- **Last Updated:** {datetime.now(UTC).isoformat()}",
             f"- **Total Recorded Test Runs:** {len(self.records)}",
             f"- **Total Empirical Evidence Records:** {len(self.evidence)}",
             "",

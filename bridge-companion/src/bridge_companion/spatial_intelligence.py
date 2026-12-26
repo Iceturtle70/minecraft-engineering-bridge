@@ -1,8 +1,7 @@
-"""Spatial Intelligence & Local World Mapping Engine 3.0."""
+"""Spatial Intelligence & Local World Mapping Engine for Minecraft Engineering Bridge 5.1."""
 
 from __future__ import annotations
 
-import collections
 import heapq
 import math
 from typing import NamedTuple
@@ -29,7 +28,7 @@ class VoxelWorldMap:
         self.watched_coords: set[BlockCoord] = set()
 
     def update_block(self, block: BlockInspection) -> None:
-        coord = BlockCoord(int(round(block.position.x)), int(round(block.position.y)), int(round(block.position.z)))
+        coord = BlockCoord(round(block.position.x), round(block.position.y), round(block.position.z))
         self.blocks[coord] = block
 
     def update_region(self, region_scan: RegionScanResponse) -> None:
@@ -145,11 +144,11 @@ class VoxelWorldMap:
         # Fallback direct interpolated corridor if grid is sparse
         corridor: list[tuple[int, int, int]] = []
         dist = math.sqrt((goal[0] - start[0]) ** 2 + (goal[2] - start[2]) ** 2)
-        steps = max(1, int(math.ceil(dist)))
+        steps = max(1, math.ceil(dist))
         for i in range(steps + 1):
             t = i / steps
-            cx = int(round(start[0] + (goal[0] - start[0]) * t))
-            cz = int(round(start[2] + (goal[2] - start[2]) * t))
+            cx = round(start[0] + (goal[0] - start[0]) * t)
+            cz = round(start[2] + (goal[2] - start[2]) * t)
             cy = start[1]
             corridor.append((cx, cy, cz))
         return corridor

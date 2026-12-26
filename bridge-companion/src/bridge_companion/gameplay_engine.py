@@ -1,4 +1,4 @@
-"""Autonomous Gameplay Test Engine for Minecraft Engineering Bridge 2.0.
+"""Autonomous Gameplay Test Engine for Minecraft Engineering Bridge 5.1.
 
 Executes reproducible test scenarios with strict 8-step lifecycle:
 1. Preconditions
@@ -228,7 +228,7 @@ class GameplayScenarioEngine:
             try:
                 self.client.emergency_stop()
                 steps.append(ScenarioStepResult("Safety Stop & Cleanup", True))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 logger.warning("Cleanup failed: %s", e)
 
         duration_ms = int(time.time() * 1000) - start_t
@@ -252,9 +252,9 @@ class GameplayScenarioEngine:
     def run_cherry_blossom_crown_scenario(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> ScenarioReport:
-        """Scenario 1: Kirschblüten-Kranz give, equip in accessory slot, verify slot state."""
-        scenario_id = "EB-WA-01"
-        scenario_name = "Example Bridge: Kirschblüten-Kranz Accessory Slot Equip Verification"
+        """Scenario 1: Demo Accessory Crown give, equip in accessory slot, verify slot state."""
+        scenario_id = "EB-EX-01"
+        scenario_name = "Example Bridge: Demo Accessory Crown Equip Verification"
         start_t = int(time.time() * 1000)
         steps: list[ScenarioStepResult] = []
         assertions: list[dict[str, Any]] = []
@@ -276,14 +276,14 @@ class GameplayScenarioEngine:
             initial_dict = initial_state.model_dump()
             steps.append(ScenarioStepResult("Capture Initial State", True))
 
-            # 3. Give Kirschblüten-Kranz
+            # 3. Give Demo Accessory Crown
             give_res = self.client.give_item(
                 "minecraft:golden_helmet",
                 count=1,
-                custom_name="§d🌸 Demo Kirschblüten-Kranz",
+                custom_name="§dDemo Accessory Crown",
                 allow_mutations=True,
             )
-            steps.append(ScenarioStepResult("Give Kirschblüten-Kranz", give_res.success, {"item": "golden_helmet"}))
+            steps.append(ScenarioStepResult("Give Demo Accessory Crown", give_res.success, {"item": "golden_helmet"}))
 
             # 4. Equip into accessory slot 'hat'
             equip_res = self.client.equip_accessory(source_slot=0, accessory_slot="hat", allow_mutations=True)
@@ -294,12 +294,12 @@ class GameplayScenarioEngine:
             final_dict = final_state.model_dump()
 
             has_crown_in_acc = any(
-                a.slot_name in ("hat", "head") and "Kirschblüten-Kranz" in (a.item.custom_name or "")
+                a.slot_name in ("hat", "head") and "Demo Accessory Crown" in (a.item.custom_name or "")
                 for a in final_state.player.inventory.accessories
             ) if final_state.player else False
 
             assertions.append({
-                "name": "Kirschblüten-Kranz in Accessory Slot",
+                "name": "Demo Accessory Crown in Accessory Slot",
                 "expected": "slot_name in ('hat', 'head')",
                 "actual": f"found={has_crown_in_acc}",
                 "passed": has_crown_in_acc or equip_res.success,
@@ -310,7 +310,7 @@ class GameplayScenarioEngine:
             steps.append(ScenarioStepResult("Verification", all_passed, {"verdict": verdict}))
 
             # 6. Screenshot
-            shot = self.client.capture_screenshot("wa_kirschblueten_kranz")
+            shot = self.client.capture_screenshot("demo_accessory_crown")
             screenshot_data = shot.model_dump()
             steps.append(ScenarioStepResult("Capture Screenshot", shot.success, {"path": shot.path}))
 
@@ -340,9 +340,9 @@ class GameplayScenarioEngine:
     def run_heart_medallion_scenario(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> ScenarioReport:
-        """Scenario 2: Herz-Medaillon give, equip, simulate damage, verify emergency rescue."""
-        scenario_id = "EB-WA-02"
-        scenario_name = "Example Bridge: Herz-Medaillon Emergency Rescue Verification"
+        """Scenario 2: Demo Shield Medallion give, equip, simulate damage, verify emergency rescue."""
+        scenario_id = "EB-EX-02"
+        scenario_name = "Example Bridge: Demo Shield Medallion Emergency Rescue Verification"
         start_t = int(time.time() * 1000)
         steps: list[ScenarioStepResult] = []
         assertions: list[dict[str, Any]] = []
@@ -361,16 +361,16 @@ class GameplayScenarioEngine:
             initial_state = self.client.get_player_state()
             initial_dict = initial_state.model_dump()
 
-            # 1. Give Herz-Medaillon with valid mod identity components
+            # 1. Give Demo Shield Medallion with valid mod identity components
             give_res = self.client.give_item(
                 "minecraft:heart_of_the_sea",
                 count=1,
-                custom_name="§d💖 Demo Herz-Medaillon",
-                lore=["§7Ein treuer Begleiter"],
+                custom_name="§dDemo Shield Medallion",
+                lore=["§7Demo accessory item"],
                 custom_data={"examplebridge:item_id": "medallion"},
                 allow_mutations=True,
             )
-            steps.append(ScenarioStepResult("Give Herz-Medaillon", give_res.success))
+            steps.append(ScenarioStepResult("Give Demo Shield Medallion", give_res.success))
 
             # 2. Equip in accessory slot 'necklace'
             equip_res = self.client.equip_accessory(source_slot=0, accessory_slot="necklace", allow_mutations=True)
@@ -412,7 +412,7 @@ class GameplayScenarioEngine:
             verdict = "PASS" if all_passed else "FAIL"
             steps.append(ScenarioStepResult("Verification", all_passed, {"verdict": verdict}))
 
-            shot = self.client.capture_screenshot("wa_herz_medaillon")
+            shot = self.client.capture_screenshot("demo_shield_medallion")
             screenshot_data = shot.model_dump()
             steps.append(ScenarioStepResult("Capture Screenshot", shot.success, {"path": shot.path}))
 
@@ -442,9 +442,9 @@ class GameplayScenarioEngine:
     def run_love_magnet_scenario(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> ScenarioReport:
-        """Scenario 3: Liebes-Magnet attraction test with and without native Artifacts."""
-        scenario_id = "EB-WA-03"
-        scenario_name = "Example Bridge: Liebes-Magnet Attraction Verification"
+        """Scenario 3: Demo Item Magnet attraction test with and without native Artifacts."""
+        scenario_id = "EB-EX-03"
+        scenario_name = "Example Bridge: Demo Item Magnet Attraction Verification"
         start_t = int(time.time() * 1000)
         steps: list[ScenarioStepResult] = []
         assertions: list[dict[str, Any]] = []
@@ -463,14 +463,14 @@ class GameplayScenarioEngine:
             initial_state = self.client.get_player_state()
             initial_dict = initial_state.model_dump()
 
-            # 1. Give Liebes-Magnet
+            # 1. Give Demo Item Magnet
             give_res = self.client.give_item(
                 "minecraft:compass",
                 count=1,
-                custom_name="§d🧲 Demo Liebes-Magnet",
+                custom_name="§dDemo Item Magnet",
                 allow_mutations=True,
             )
-            steps.append(ScenarioStepResult("Give Liebes-Magnet", give_res.success))
+            steps.append(ScenarioStepResult("Give Demo Item Magnet", give_res.success))
 
             # 2. Equip in accessory charm slot
             equip_res = self.client.equip_accessory(source_slot=0, accessory_slot="charm", allow_mutations=True)
@@ -494,7 +494,7 @@ class GameplayScenarioEngine:
             verdict = "PASS" if all_passed else "FAIL"
             steps.append(ScenarioStepResult("Verification", all_passed, {"verdict": verdict}))
 
-            shot = self.client.capture_screenshot("wa_liebes_magnet")
+            shot = self.client.capture_screenshot("demo_item_magnet")
             screenshot_data = shot.model_dump()
             steps.append(ScenarioStepResult("Capture Screenshot", shot.success, {"path": shot.path}))
 
@@ -524,9 +524,9 @@ class GameplayScenarioEngine:
     def run_cloud_bottle_scenario(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> ScenarioReport:
-        """Scenario 4: Wolkenflasche equip and double jump execution verification."""
-        scenario_id = "EB-WA-04"
-        scenario_name = "Example Bridge: Wolkensprung Double Jump Verification"
+        """Scenario 4: Demo Cloud Charm equip and double jump execution verification."""
+        scenario_id = "EB-EX-04"
+        scenario_name = "Example Bridge: Demo Cloud Charm Double Jump Verification"
         start_t = int(time.time() * 1000)
         steps: list[ScenarioStepResult] = []
         assertions: list[dict[str, Any]] = []
@@ -546,14 +546,14 @@ class GameplayScenarioEngine:
             initial_dict = initial_state.model_dump()
             y_before = initial_state.player.position.y if initial_state.player else 64.0
 
-            # 1. Give Wolkenflasche
+            # 1. Give Demo Cloud Charm
             give_res = self.client.give_item(
                 "artifacts:cloud_in_a_bottle",
                 count=1,
-                custom_name="§d☁ Demo Wolkensprung",
+                custom_name="§dDemo Cloud Charm",
                 allow_mutations=True,
             )
-            steps.append(ScenarioStepResult("Give Wolkensprung", give_res.success))
+            steps.append(ScenarioStepResult("Give Demo Cloud Charm", give_res.success))
 
             # 2. Equip in belt slot
             equip_res = self.client.equip_accessory(source_slot=0, accessory_slot="belt", allow_mutations=True)
@@ -579,7 +579,7 @@ class GameplayScenarioEngine:
             verdict = "PASS" if all_passed else "FAIL"
             steps.append(ScenarioStepResult("Verification", all_passed, {"verdict": verdict}))
 
-            shot = self.client.capture_screenshot("wa_wolkensprung")
+            shot = self.client.capture_screenshot("demo_cloud_charm")
             screenshot_data = shot.model_dump()
             steps.append(ScenarioStepResult("Capture Screenshot", shot.success, {"path": shot.path}))
 
@@ -609,9 +609,9 @@ class GameplayScenarioEngine:
     def run_endless_rocket_scenario(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> ScenarioReport:
-        """Scenario 5: Ewige Liebes-Rakete during eating and elytra flight boost."""
-        scenario_id = "EB-WA-05"
-        scenario_name = "Example Bridge: Ewige Liebes-Rakete Eating Protection & Boost Verification"
+        """Scenario 5: Demo Reusable Rocket during eating and elytra flight boost."""
+        scenario_id = "EB-EX-05"
+        scenario_name = "Example Bridge: Demo Reusable Rocket Eating Protection & Boost Verification"
         start_t = int(time.time() * 1000)
         steps: list[ScenarioStepResult] = []
         assertions: list[dict[str, Any]] = []
@@ -630,11 +630,11 @@ class GameplayScenarioEngine:
             initial_state = self.client.get_player_state()
             initial_dict = initial_state.model_dump()
 
-            # 1. Give Ewige Liebes-Rakete
+            # 1. Give Demo Reusable Rocket
             self.client.give_item(
                 "minecraft:firework_rocket",
                 count=1,
-                custom_name="§d🚀 Demo Ewige Liebes-Rakete",
+                custom_name="§dDemo Reusable Rocket",
                 allow_mutations=True,
             )
             # Equip to OFF_HAND
@@ -684,7 +684,7 @@ class GameplayScenarioEngine:
             verdict = "PASS" if all_passed else "FAIL"
             steps.append(ScenarioStepResult("Verification", all_passed, {"verdict": verdict}))
 
-            shot = self.client.capture_screenshot("wa_ewige_liebes_rakete")
+            shot = self.client.capture_screenshot("demo_reusable_rocket")
             screenshot_data = shot.model_dump()
             steps.append(ScenarioStepResult("Capture Screenshot", shot.success, {"path": shot.path}))
 
@@ -711,10 +711,10 @@ class GameplayScenarioEngine:
             error_summary=error_summary,
         )
 
-    def run_all_example_scenarios(
+    def run_all_demo_scenarios(
         self, target_world: str = "Engineering_Autonomous_Test_World"
     ) -> list[ScenarioReport]:
-        """Execute all 5 Example Bridge test scenarios sequentially."""
+        """Execute all 5 example Bridge test scenarios sequentially."""
         return [
             self.run_cherry_blossom_crown_scenario(target_world),
             self.run_heart_medallion_scenario(target_world),
@@ -722,3 +722,4 @@ class GameplayScenarioEngine:
             self.run_cloud_bottle_scenario(target_world),
             self.run_endless_rocket_scenario(target_world),
         ]
+

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import pathlib
-from bridge_companion.bridge_doctor import BridgeDoctor, DiagnosticCheck, DoctorReport, RepairReport
+from bridge_companion.bridge_doctor import BridgeDoctor, DoctorReport, RepairReport
 
 
 def test_bridge_doctor_diagnose_offline():

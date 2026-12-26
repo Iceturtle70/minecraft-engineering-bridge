@@ -4,6 +4,7 @@ import json
 import sys
 
 import pytest
+
 from bridge_companion.cli import main
 
 

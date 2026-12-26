@@ -138,7 +138,7 @@ public class BridgeHttpServer {
 
         SecurityFilter securityFilter = new SecurityFilter(sessionToken);
 
-        HttpContext healthContext = server.createContext("/api/v1/health", new HealthHandler("4.1.0"));
+        HttpContext healthContext = server.createContext("/api/v1/health", new HealthHandler("5.1.0"));
         healthContext.getFilters().add(securityFilter);
 
         HttpContext statusContext = server.createContext("/api/v1/status", new StatusHandler(port, ringBuffer, logBuffer, graphicsController, worldController));
@@ -181,6 +181,7 @@ public class BridgeHttpServer {
         server.createContext("/api/v1/gameplay/input", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/action", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/command", gameplayHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/gameplay/commands/batch", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/screenshot", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/stop", gameplayHandler).getFilters().add(securityFilter);
 
@@ -191,12 +192,15 @@ public class BridgeHttpServer {
         server.createContext("/api/v1/gameplay/gui/slot", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/gui/button", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/gui/text", gameplayHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/gameplay/gui/mouse", gameplayHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/gameplay/gui/act", gameplayHandler).getFilters().add(securityFilter);
 
         // Extended World Interactions & Targeting
         server.createContext("/api/v1/gameplay/target", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/look-at", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/block/mine", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/block/place", gameplayHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/gameplay/block/interact", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/accessory/equip", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/inventory/hotbar", gameplayHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/gameplay/chat", gameplayHandler).getFilters().add(securityFilter);
@@ -223,8 +227,11 @@ public class BridgeHttpServer {
         server.createContext("/api/v1/world/navigation/inspect", perceptionHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/world/observation/snapshot", perceptionHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/world/observation/diff", perceptionHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/world/checkpoint", perceptionHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/world/rollback", perceptionHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/world/checkpoints", perceptionHandler).getFilters().add(securityFilter);
 
-        // Bridge 4.0 Advanced Diagnostics & Tracing
+        // Bridge 4.0 + 5.0 Advanced Diagnostics & Tracing
         DiagnosticsHandler diagHandler = new DiagnosticsHandler();
         server.createContext("/api/v1/diagnostics/events", diagHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/diagnostics/packets", diagHandler).getFilters().add(securityFilter);
@@ -232,6 +239,8 @@ public class BridgeHttpServer {
         server.createContext("/api/v1/diagnostics/ticks", diagHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/diagnostics/tracer/begin", diagHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/diagnostics/tracer/end", diagHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/diagnostics/mixins", diagHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/diagnostics/errors", diagHandler).getFilters().add(securityFilter);
 
         // Bridge 4.0 Universal Data Component & Registry Inspection
         InspectionHandler inspectHandler = new InspectionHandler();
@@ -247,6 +256,24 @@ public class BridgeHttpServer {
         server.createContext("/api/v1/testing/assert", testingHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/testing/snapshot", testingHandler).getFilters().add(securityFilter);
         server.createContext("/api/v1/testing/history", testingHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/testing/tick", testingHandler).getFilters().add(securityFilter);
+
+        // Bridge 5.0 Atomic Pipeline Executor
+        PipelineHandler pipelineHandler = new PipelineHandler(
+            gameplayController,
+            perceptionController,
+            net.engineeringbridge.adapter.MinecraftAdapterFactory.getAdapter()
+        );
+        server.createContext("/api/v1/pipeline/run", pipelineHandler).getFilters().add(securityFilter);
+
+        // Bridge 5.1 Live Creative Studio (Iris Shaders, Image Diff, Resource/Data Packs)
+        StudioHandler studioHandler = new StudioHandler();
+        server.createContext("/api/v1/studio/shader/status", studioHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/studio/shader/reload", studioHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/studio/image/diff", studioHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/studio/packs", studioHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/studio/resourcepack/apply", studioHandler).getFilters().add(securityFilter);
+        server.createContext("/api/v1/studio/datapack/reload", studioHandler).getFilters().add(securityFilter);
 
         server.start();
         LOGGER.info("[Bridge] HTTP Server running on http://127.0.0.1:" + port);
@@ -305,11 +332,14 @@ public class BridgeHttpServer {
      */
     public static void main(String[] args) throws Exception {
         int port = 28888;
+        if (args.length > 0) port = Integer.parseInt(args[0]);
         String token = System.getenv("BRIDGE_STANDALONE_TOKEN");
+        if ((token == null || token.isBlank()) && args.length > 1) {
+            token = args[1];
+        }
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("Set BRIDGE_STANDALONE_TOKEN before starting the mock server.");
         }
-        if (args.length > 0) port = Integer.parseInt(args[0]);
 
         FrametimeRingBuffer ring = new FrametimeRingBuffer();
         ring.recordFrame(6900000);

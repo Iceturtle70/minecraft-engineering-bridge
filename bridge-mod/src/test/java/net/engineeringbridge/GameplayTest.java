@@ -195,7 +195,7 @@ public class GameplayTest {
     @Test
     public void testMutationDeniedInProtectedWorld() throws Exception {
         // Switch to protected world
-        mockAdapter.joinSingleplayer("Protected_Survival_World");
+        mockAdapter.joinSingleplayer("Production_Survival_World");
 
         String body = "{\"yaw\":90.0,\"pitch\":0.0,\"allow_mutations\":true}";
         HttpRequest req = HttpRequest.newBuilder()
@@ -328,7 +328,7 @@ public class GameplayTest {
     @Test
     public void testAccessoryEquipping() throws Exception {
         // Give an accessory item
-        mockAdapter.giveItem("examplebridge:crown", 1, "🌸 Demo Kirschblüten-Kranz");
+        mockAdapter.giveItem("examplebridge:crown", 1, "Demo Cherry Crown");
 
         HttpRequest equipReq = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/accessory/equip"))
@@ -362,7 +362,7 @@ public class GameplayTest {
 
     @Test
     public void testChatRetrieval() throws Exception {
-        mockAdapter.addMockChatMessage("CHAT", "PlayerOne", "Testing autonomous chat HUD");
+        mockAdapter.addMockChatMessage("CHAT", "TestPlayer", "Testing autonomous chat HUD");
 
         HttpRequest req = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/chat?limit=10&query=autonomous"))
@@ -373,7 +373,7 @@ public class GameplayTest {
         assertEquals(200, resp.statusCode());
         assertTrue(resp.body().contains("\"adapter_type\":\"MOCK\""));
         assertTrue(resp.body().contains("Testing autonomous chat HUD"));
-        assertTrue(resp.body().contains("\"sender\":\"PlayerOne\""));
+        assertTrue(resp.body().contains("\"sender\":\"TestPlayer\""));
     }
 
     @Test
@@ -437,14 +437,193 @@ public class GameplayTest {
             .header("X-Bridge-Token", TEST_TOKEN)
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(
-                "{\"item_id\":\"minecraft:heart_of_the_sea\",\"count\":1,\"custom_name\":\"§d💖 Demo Herz-Medaillon\"," +
-                "\"lore\":[\"§7Ein treuer Begleiter\"],\"custom_data\":{\"examplebridge:item_id\":\"medallion\"},\"allow_mutations\":true}"
+                "{\"item_id\":\"minecraft:heart_of_the_sea\",\"count\":1,\"custom_name\":\"§dDemo Heart Medallion\"," +
+                "\"lore\":[\"§7Demo accessory item\"],\"custom_data\":{\"examplebridge:item_id\":\"medallion\"},\"allow_mutations\":true}"
             ))
             .build();
         HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, resp.statusCode());
         assertTrue(resp.body().contains("\"success\":true"));
         assertEquals("minecraft:heart_of_the_sea", mockAdapter.getPlayerState().inventory().mainHand().itemId());
-        assertEquals("§d💖 Demo Herz-Medaillon", mockAdapter.getPlayerState().inventory().mainHand().customName());
+        assertEquals("§dDemo Heart Medallion", mockAdapter.getPlayerState().inventory().mainHand().customName());
+    }
+
+    @Test
+    public void testBlockInteractAndUseWithSneak() throws Exception {
+        // 1. Direct block/interact with sneak=true
+        String interactBody = "{\"x\":104,\"y\":64,\"z\":-200,\"face\":\"north\",\"hand\":\"OFF_HAND\",\"sneak\":true,\"inside_block\":false,\"allow_mutations\":true}";
+        HttpRequest interactReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/block/interact"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(interactBody))
+            .build();
+        HttpResponse<String> interactResp = client.send(interactReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, interactResp.statusCode());
+        assertTrue(interactResp.body().contains("\"action\":\"INTERACT_BLOCK\""));
+        assertTrue(interactResp.body().contains("\"action_result\":\"SUCCESS\""));
+
+        // 2. Quarantine rejection without allow_mutations
+        String blockedBody = "{\"x\":104,\"y\":64,\"z\":-200,\"face\":\"up\"}";
+        HttpRequest blockedReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/block/interact"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(blockedBody))
+            .build();
+        HttpResponse<String> blockedResp = client.send(blockedReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(403, blockedResp.statusCode());
+
+        // 3. USE action with sneak=true
+        String useBody = "{\"action\":\"USE\",\"hand\":\"MAIN_HAND\",\"sneak\":true,\"allow_mutations\":true}";
+        HttpRequest useReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/action"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(useBody))
+            .build();
+        HttpResponse<String> useResp = client.send(useReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, useResp.statusCode());
+        assertTrue(useResp.body().contains("\"action_result\":"));
+    }
+
+    @Test
+    public void testCommandFeedbackAndBatchExecution() throws Exception {
+        // 1. Single command returns direct feedback, command_success, command_result
+        HttpRequest singleReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/command"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"command\":\"/time set day\",\"allow_mutations\":true}"))
+            .build();
+        HttpResponse<String> singleResp = client.send(singleReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, singleResp.statusCode());
+        assertTrue(singleResp.body().contains("\"command_success\":true"));
+        assertTrue(singleResp.body().contains("\"command_result\":1"));
+        assertTrue(singleResp.body().contains("\"feedback\":["));
+
+        // 2. Batch command with brackets & escaped quotes
+        String batchBody = "{\"commands\":[\"setblock 10 64 10 minecraft:barrel[facing=up]\",\"tellraw @p \\\"hello [world]\\\"\",\"fail_cmd\"],\"stop_on_error\":false,\"include_feedback\":true,\"allow_mutations\":true}";
+        HttpRequest batchReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/commands/batch"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(batchBody))
+            .build();
+        HttpResponse<String> batchResp = client.send(batchReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, batchResp.statusCode());
+        assertTrue(batchResp.body().contains("\"total\":3"));
+        assertTrue(batchResp.body().contains("\"succeeded\":2"));
+        assertTrue(batchResp.body().contains("\"failed\":1"));
+        assertTrue(batchResp.body().contains("minecraft:barrel[facing=up]"));
+
+        // 3. Batch payload > 64KB (e.g. 90KB) is accepted up to 1MB
+        StringBuilder largeBatch = new StringBuilder("{\"allow_mutations\":true,\"include_feedback\":false,\"commands\":[");
+        int count = 1600;
+        for (int i = 0; i < count; i++) {
+            if (i > 0) largeBatch.append(",");
+            largeBatch.append("\"setblock ").append(i).append(" 64 0 minecraft:stone[snowy=false]\"");
+        }
+        largeBatch.append("]}");
+        assertTrue(largeBatch.length() > 65536);
+        HttpRequest largeReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/commands/batch"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(largeBatch.toString()))
+            .build();
+        HttpResponse<String> largeResp = client.send(largeReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, largeResp.statusCode());
+        assertTrue(largeResp.body().contains("\"total\":1600"));
+        assertTrue(largeResp.body().contains("\"succeeded\":1600"));
+    }
+
+    @Test
+    public void testGuiMouseAndExtendedGuiState() throws Exception {
+        // 1. Fail cleanly when no screen is open
+        HttpRequest closedReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui/mouse"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"x\":90,\"y\":125,\"button\":0,\"action\":\"CLICK\",\"allow_mutations\":true}"))
+            .build();
+        HttpResponse<String> closedResp = client.send(closedReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, closedResp.statusCode());
+        assertTrue(closedResp.body().contains("No active GUI screen open"));
+
+        // 2. Open Inventory GUI and inspect extended metadata
+        HttpRequest openReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui/open"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"allow_mutations\":true}"))
+            .build();
+        assertEquals(200, client.send(openReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        HttpRequest guiReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .GET()
+            .build();
+        HttpResponse<String> guiResp = client.send(guiReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, guiResp.statusCode());
+        assertTrue(guiResp.body().contains("\"screen_width\":427"));
+        assertTrue(guiResp.body().contains("\"gui_left\":125"));
+        assertTrue(guiResp.body().contains("\"tooltip\":\"Toggle Recipe Book\""));
+        assertTrue(guiResp.body().contains("\"depth\":0"));
+
+        // 3. Mouse click with shift & scroll
+        HttpRequest mouseReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui/mouse"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"x\":90,\"y\":125,\"button\":1,\"action\":\"CLICK\",\"shift\":true,\"ctrl\":true,\"allow_mutations\":true}"))
+            .build();
+        HttpResponse<String> mouseResp = client.send(mouseReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, mouseResp.statusCode());
+        assertTrue(mouseResp.body().contains("\"handled\":true"));
+        assertTrue(mouseResp.body().contains("\"screen_before\":\"InventoryScreen\""));
+
+        HttpRequest scrollReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui/mouse"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"x\":150,\"y\":100,\"action\":\"SCROLL\",\"scroll_delta\":-1.0,\"allow_mutations\":true}"))
+            .build();
+        HttpResponse<String> scrollResp = client.send(scrollReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, scrollResp.statusCode());
+        assertTrue(scrollResp.body().contains("\"handled\":true"));
+
+        // Close GUI
+        HttpRequest closeReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/gui/close"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{\"allow_mutations\":true}"))
+            .build();
+        client.send(closeReq, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    public void testGiveAndReadComponentsSnbt() throws Exception {
+        String givePayload = "{\"item_id\":\"minecraft:paper\",\"count\":1,\"components_snbt\":\"[minecraft:custom_name='\\\"BridgeFilter\\\"',minecraft:custom_data={prio:5}]\",\"allow_mutations\":true}";
+        HttpRequest giveReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/inventory/give"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(givePayload))
+            .build();
+        HttpResponse<String> giveResp = client.send(giveReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, giveResp.statusCode());
+
+        HttpRequest invReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + TEST_PORT + "/api/v1/gameplay/inventory"))
+            .header("X-Bridge-Token", TEST_TOKEN)
+            .GET()
+            .build();
+        HttpResponse<String> invResp = client.send(invReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, invResp.statusCode());
+        assertTrue(invResp.body().contains("\"components_snbt\":"));
+        assertTrue(invResp.body().contains("BridgeFilter"));
     }
 }

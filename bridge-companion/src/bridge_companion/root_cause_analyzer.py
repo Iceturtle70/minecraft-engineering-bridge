@@ -1,4 +1,4 @@
-"""Advanced Root Cause Analysis Engine for Minecraft Engineering Bridge 4.1.
+"""Advanced Root Cause Analysis Engine for Minecraft Engineering Bridge 5.1.
 
 Correlates Minecraft logs, Java exceptions, stacktraces, Fabric events, network packets,
 Mixin data, mod interactions, tick telemetry, game state deltas, and Git diffs.
@@ -10,8 +10,8 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 
 logger = logging.getLogger("RootCauseAnalyzer")
 
@@ -20,9 +20,9 @@ logger = logging.getLogger("RootCauseAnalyzer")
 class StackFrame:
     class_name: str
     method_name: str
-    file_name: Optional[str] = None
-    line_number: Optional[int] = None
-    mod_id: Optional[str] = None
+    file_name: str | None = None
+    line_number: int | None = None
+    mod_id: str | None = None
     is_mixin: bool = False
 
 
@@ -30,9 +30,9 @@ class StackFrame:
 class ParsedException:
     exception_type: str
     message: str
-    frames: List[StackFrame] = field(default_factory=list)
-    root_cause_frame: Optional[StackFrame] = None
-    involved_mods: List[str] = field(default_factory=list)
+    frames: list[StackFrame] = field(default_factory=list)
+    root_cause_frame: StackFrame | None = None
+    involved_mods: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -41,26 +41,26 @@ class CausalFinding:
     confidence: str  # CONFIRMED, PROBABLE, HYPOTHETICAL
     title: str
     description: str
-    empirical_evidence: Dict[str, Any] = field(default_factory=dict)
-    recommended_fix: Optional[str] = None
+    empirical_evidence: dict[str, Any] = field(default_factory=dict)
+    recommended_fix: str | None = None
 
 
 @dataclass
 class RootCauseReport:
     timestamp: str
     overall_confidence: str  # CONFIRMED, PROBABLE, HYPOTHETICAL, NONE
-    primary_root_cause: Optional[str] = None
-    involved_mods: List[str] = field(default_factory=list)
-    findings: List[CausalFinding] = field(default_factory=list)
-    parsed_exceptions: List[ParsedException] = field(default_factory=list)
-    telemetry_correlations: Dict[str, Any] = field(default_factory=dict)
+    primary_root_cause: str | None = None
+    involved_mods: list[str] = field(default_factory=list)
+    findings: list[CausalFinding] = field(default_factory=list)
+    parsed_exceptions: list[ParsedException] = field(default_factory=list)
+    telemetry_correlations: dict[str, Any] = field(default_factory=dict)
 
 
 class RootCauseAnalyzer:
     """Multi-dimensional diagnostics engine correlating telemetry, logs, and stacktraces."""
 
     # Common mod package prefixes
-    MOD_PACKAGE_PATTERNS = {
+    MOD_PACKAGE_PATTERNS: ClassVar[dict[str, str]] = {
         "minecraft": r"^net\.minecraft\.",
         "fabric": r"^net\.fabricmc\.",
         "bridge": r"^net\.engineeringbridge\.",
@@ -73,17 +73,17 @@ class RootCauseAnalyzer:
 
     def analyze(
         self,
-        logs: Optional[List[str]] = None,
-        raw_stacktrace: Optional[str] = None,
-        recent_events: Optional[List[Dict[str, Any]]] = None,
-        recent_packets: Optional[List[Dict[str, Any]]] = None,
-        tick_diagnostics: Optional[Dict[str, Any]] = None,
-        mod_trace: Optional[Dict[str, Any]] = None,
-        temporal_diff: Optional[Dict[str, Any]] = None,
-        git_diff_summary: Optional[str] = None,
+        logs: list[str] | None = None,
+        raw_stacktrace: str | None = None,
+        recent_events: list[dict[str, Any]] | None = None,
+        recent_packets: list[dict[str, Any]] | None = None,
+        tick_diagnostics: dict[str, Any] | None = None,
+        mod_trace: dict[str, Any] | None = None,
+        temporal_diff: dict[str, Any] | None = None,
+        git_diff_summary: str | None = None,
     ) -> RootCauseReport:
-        findings: List[CausalFinding] = []
-        parsed_exceptions: List[ParsedException] = []
+        findings: list[CausalFinding] = []
+        parsed_exceptions: list[ParsedException] = []
         involved_mods = set()
 
         # 1. Parse Stacktrace if present
@@ -185,22 +185,22 @@ class RootCauseAnalyzer:
         primary_cause = findings[0].title if findings else "No definitive failure identified"
 
         return RootCauseReport(
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             overall_confidence=overall,
             primary_root_cause=primary_cause,
-            involved_mods=sorted(list(involved_mods)),
+            involved_mods=sorted(involved_mods),
             findings=findings,
             parsed_exceptions=parsed_exceptions,
             telemetry_correlations=telemetry_correlations,
         )
 
-    def _parse_stacktrace(self, trace_text: str) -> Optional[ParsedException]:
-        lines = [l.strip() for l in trace_text.strip().splitlines() if l.strip()]
+    def _parse_stacktrace(self, trace_text: str) -> ParsedException | None:
+        lines = [ln.strip() for ln in trace_text.strip().splitlines() if ln.strip()]
         if not lines:
             return None
 
         # Extract root cause: if nested "Caused by:" blocks exist, prioritize the deepest cause
-        caused_by_lines = [l for l in lines if l.startswith("Caused by:")]
+        caused_by_lines = [ln for ln in lines if ln.startswith("Caused by:")]
         if caused_by_lines:
             deepest_cause = caused_by_lines[-1][10:].strip()
             if ":" in deepest_cause:
@@ -219,7 +219,7 @@ class RootCauseAnalyzer:
             else:
                 exc_type = header.strip()
 
-        frames: List[StackFrame] = []
+        frames: list[StackFrame] = []
         frame_pattern = re.compile(
             r"^at\s+([\w\.\$]+)\.([\w\$<>\?]+)\((?:([\w\.-]+):(\d+)|(Native Method|Unknown Source))\)"
         )
@@ -262,13 +262,15 @@ class RootCauseAnalyzer:
             message=msg,
             frames=frames,
             root_cause_frame=root_frame,
-            involved_mods=sorted(list(involved)),
+            involved_mods=sorted(involved),
         )
 
-    def _infer_mod_id(self, class_name: str) -> Optional[str]:
+    def _infer_mod_id(self, class_name: str) -> str | None:
         for mod, pat in self.MOD_PACKAGE_PATTERNS.items():
             if re.match(pat, class_name):
                 return mod
+        if "examplebridge" in class_name.lower():
+            return "example_bridge"
         if "accessories" in class_name.lower():
             return "accessories"
         return None
@@ -285,7 +287,7 @@ class RootCauseAnalyzer:
             return "Mixin collision: Verify target method signature, injection point (At), and cancellable flag."
         return "Inspect stack trace line numbers and verify component contracts."
 
-    def _analyze_logs(self, logs: List[str]) -> List[CausalFinding]:
+    def _analyze_logs(self, logs: list[str]) -> list[CausalFinding]:
         findings = []
         for line in logs:
             lower = line.lower()
@@ -324,7 +326,7 @@ class RootCauseAnalyzer:
                 )
         return findings
 
-    def _analyze_events(self, events: List[Dict[str, Any]]) -> List[CausalFinding]:
+    def _analyze_events(self, events: list[dict[str, Any]]) -> list[CausalFinding]:
         findings = []
         cancelled = [e for e in events if e.get("cancelled") is True]
         if cancelled:
@@ -333,14 +335,14 @@ class RootCauseAnalyzer:
                     category="EVENT_SWALLOWING",
                     confidence="PROBABLE",
                     title=f"{len(cancelled)} Cancelled Fabric Events Detected",
-                    description=f"Events {set(e.get('event_name') for e in cancelled)} were intercepted and cancelled.",
+                    description=f"Events { {e.get('event_name') for e in cancelled} } were intercepted and cancelled.",
                     empirical_evidence={"cancelled_events": cancelled[:5]},
                     recommended_fix="Check if event listeners have conflicting priority or unexpected cancellation logic.",
                 )
             )
         return findings
 
-    def _analyze_packets(self, packets: List[Dict[str, Any]]) -> List[CausalFinding]:
+    def _analyze_packets(self, packets: list[dict[str, Any]]) -> list[CausalFinding]:
         findings = []
         if len(packets) > 500:
             findings.append(
@@ -354,7 +356,7 @@ class RootCauseAnalyzer:
             )
         return findings
 
-    def _analyze_ticks(self, tick_diag: Dict[str, Any]) -> List[CausalFinding]:
+    def _analyze_ticks(self, tick_diag: dict[str, Any]) -> list[CausalFinding]:
         findings = []
         mspt = tick_diag.get("mean_mspt") or tick_diag.get("mspt", 0.0)
         tps = tick_diag.get("tps", 20.0)

@@ -1,6 +1,7 @@
 """Tests for Controlled Graphics Configuration, Pre-Flight Snapshots, and Rollback."""
 
 import pytest
+from pydantic import ValidationError
 
 from bridge_companion.client import BridgeClient
 from bridge_companion.models import GraphicsUpdateRequest
@@ -45,9 +46,6 @@ def test_graphics_update_and_verification(bridge_java_server):
     # 5. Check live status reflects rolled back state
     status_after_rb = client.get_status()
     assert status_after_rb.graphics.render_distance == 12
-
-
-from pydantic import ValidationError
 
 
 def test_graphics_boundary_validation():

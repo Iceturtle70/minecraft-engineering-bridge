@@ -1,16 +1,14 @@
-"""Deterministic Automated Test Harness & Temporal Snapshot models for Bridge 4.0."""
+"""Deterministic Automated Test Harness & Temporal Snapshot models for Bridge 5.1."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from .perception_models import (
-    PerceptionMetadata,
-    Position3D,
-    PlayerPerception,
     ContainerSlot,
     EntityInspection,
+    PerceptionMetadata,
+    PlayerPerception,
 )
 
 
@@ -19,14 +17,14 @@ class FixtureBlockSpec(BaseModel):
     y: int
     z: int
     block_id: str
-    properties: Dict[str, str] = Field(default_factory=dict)
+    properties: dict[str, str] = Field(default_factory=dict)
 
 
 class FixtureItemSpec(BaseModel):
     slot: int
     item_id: str
     count: int = 1
-    components: Dict[str, str] = Field(default_factory=dict)
+    components: dict[str, str] = Field(default_factory=dict)
 
 
 class FixtureEntitySpec(BaseModel):
@@ -34,19 +32,19 @@ class FixtureEntitySpec(BaseModel):
     x: float
     y: float
     z: float
-    nbt_or_custom_name: Optional[str] = None
+    nbt_or_custom_name: str | None = None
 
 
 class TestFixtureSetupRequest(BaseModel):
     __test__ = False
     fixture_id: str
-    player_health: Optional[float] = None
-    player_hunger: Optional[int] = None
-    clear_inventory: Optional[bool] = None
-    items: List[FixtureItemSpec] = Field(default_factory=list)
-    equipment: Dict[str, str] = Field(default_factory=dict)
-    blocks: List[FixtureBlockSpec] = Field(default_factory=list)
-    entities: List[FixtureEntitySpec] = Field(default_factory=list)
+    player_health: float | None = None
+    player_hunger: int | None = None
+    clear_inventory: bool | None = None
+    items: list[FixtureItemSpec] = Field(default_factory=list)
+    equipment: dict[str, str] = Field(default_factory=dict)
+    blocks: list[FixtureBlockSpec] = Field(default_factory=list)
+    entities: list[FixtureEntitySpec] = Field(default_factory=list)
 
 
 class TestFixtureResult(BaseModel):
@@ -54,8 +52,8 @@ class TestFixtureResult(BaseModel):
     fixture_id: str
     applied: bool
     message: str
-    spawned_entity_uuids: List[str] = Field(default_factory=list)
-    modified_block_positions: List[Dict[str, float]] = Field(default_factory=list)
+    spawned_entity_uuids: list[str] = Field(default_factory=list)
+    modified_block_positions: list[dict[str, float]] = Field(default_factory=list)
     metadata: PerceptionMetadata
 
 
@@ -72,7 +70,7 @@ class AssertionRequest(BaseModel):
     target: str
     expected_value: str
     comparison_op: str = "EQUALS"
-    tolerance: Optional[float] = None
+    tolerance: float | None = None
     timeout_ticks: int = 20
 
 
@@ -92,11 +90,11 @@ class TemporalStateSnapshot(BaseModel):
     snapshot_id: str
     timestamp: int
     tick: int
-    player: Optional[PlayerPerception] = None
-    active_screen_title: Optional[str] = None
-    inventory: List[ContainerSlot] = Field(default_factory=list)
-    nearby_entities: List[EntityInspection] = Field(default_factory=list)
-    extra_metrics: Dict[str, str] = Field(default_factory=dict)
+    player: PlayerPerception | None = None
+    active_screen_title: str | None = None
+    inventory: list[ContainerSlot] = Field(default_factory=list)
+    nearby_entities: list[EntityInspection] = Field(default_factory=list)
+    extra_metrics: dict[str, str] = Field(default_factory=dict)
     metadata: PerceptionMetadata
 
 
@@ -105,6 +103,6 @@ class TemporalHistoryResponse(BaseModel):
     start_tick: int
     end_tick: int
     snapshots_count: int
-    snapshots: List[TemporalStateSnapshot] = Field(default_factory=list)
-    deltas: List[Dict[str, str]] = Field(default_factory=list)
+    snapshots: list[TemporalStateSnapshot] = Field(default_factory=list)
+    deltas: list[dict[str, str]] = Field(default_factory=list)
     metadata: PerceptionMetadata

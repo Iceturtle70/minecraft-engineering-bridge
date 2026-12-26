@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from bridge_companion.client import BridgeClient
 from bridge_companion.hybrid_perception import HybridVisualStructuralPerceiver
 from bridge_companion.spatial_intelligence import VoxelWorldMap
@@ -116,7 +114,6 @@ def test_client_region_scan_and_pagination(bridge_java_server):
 def test_client_block_watch(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"])
 
-    client.join_world(world_name="Benchmark_Test_World", wait_for_ready=True)
     # Register watch on (108, 63, -200)
     reg = client.watch_block(108, 63, -200, action="REGISTER")
     assert reg.has_changed is False
@@ -147,7 +144,6 @@ def test_client_spatial_and_navigation(bridge_java_server):
 def test_client_observation_snapshot_and_diff(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"])
 
-    client.join_world(world_name="Benchmark_Test_World", wait_for_ready=True)
     snap = client.create_observation_snapshot(100, 63, -202, 106, 66, -198, custom_id="py_snap_1")
     assert snap.snapshot_id == "py_snap_1"
     assert snap.block_count > 0
@@ -219,5 +215,26 @@ def test_world_perception_14_scenarios_suite(bridge_java_server):
     assert report.not_verified == 0
 
     md = report.to_markdown()
-    assert "# World Perception & Spatial Intelligence Engine 3.0 — Verification Report" in md
+    assert "# World Perception & Spatial Intelligence Engine — Verification Report" in md
     assert "14/14 PASS" in md
+
+
+def test_client_transfer_api_and_block_entity_nbt(bridge_java_server):
+    with BridgeClient(
+        base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+    ) as client:
+        storage = client.inspect_container(109, 64, -200, side="east", include_nbt=True)
+        assert storage.block_entity_type == "toms_storage:inventory_connector"
+        assert storage.storage_source == "FABRIC_TRANSFER_API"
+        assert storage.storage_side == "east"
+        assert storage.size == 288
+        assert len(storage.slots) == 2
+        assert storage.nbt is not None
+
+        beacon = client.inspect_block_entity(107, 64, -200)
+        assert beacon.metadata.status == "VERIFIED"
+        assert beacon.block_entity_type == "minecraft:beacon"
+        assert beacon.storage_source == "BLOCK_ENTITY_ONLY"
+        assert beacon.nbt_snbt is not None
+        assert beacon.nbt is not None
+        assert beacon.nbt["Levels"] == 4

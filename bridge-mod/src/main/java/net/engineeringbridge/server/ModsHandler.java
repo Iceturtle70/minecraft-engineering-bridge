@@ -122,7 +122,7 @@ public class ModsHandler implements HttpHandler {
             list.add(new ModInfo("iris", "Iris", "1.8.14-beta.1", "Modern shader pack support", List.of("IrisShaders"), "CLIENT"));
             list.add(new ModInfo("voxy", "Voxy", "0.2.16-beta", "High-performance LOD renderer", List.of("MCRcortex"), "CLIENT"));
             list.add(new ModInfo("spark", "spark", "1.10.109", "Performance profiler", List.of("Lucko"), "UNIVERSAL"));
-            list.add(new ModInfo("minecraft_bridge", "Minecraft Engineering Bridge", "4.1.0", "Engineering Bridge Mod", List.of("Iceturtle70"), "CLIENT"));
+            list.add(new ModInfo("minecraft_bridge", "Minecraft Engineering Bridge", "5.1.0", "Engineering Bridge Mod", List.of("Iceturtle70"), "CLIENT"));
         }
         return list;
     }

@@ -10,6 +10,36 @@ import time
 import pytest
 
 
+def _is_jdk21(home: pathlib.Path, java_name: str) -> bool:
+    if not (home / "bin" / java_name).is_file():
+        return False
+    release_file = home / "release"
+    if not release_file.is_file():
+        return False
+    try:
+        return 'JAVA_VERSION="21.' in release_file.read_text(
+            encoding="utf-8", errors="ignore"
+        )
+    except OSError:
+        return False
+
+
+def _find_jdk21_java() -> str:
+    java_name = "java.exe" if os.name == "nt" else "java"
+    env_home = os.environ.get("JAVA_HOME")
+    if env_home and _is_jdk21(pathlib.Path(env_home), java_name):
+        return str(pathlib.Path(env_home) / "bin" / java_name)
+    for base, pattern in (
+        (pathlib.Path(r"C:\Program Files\Amazon Corretto"), "jdk21*"),
+        (pathlib.Path(r"C:\Program Files\Eclipse Adoptium"), "jdk-21*"),
+    ):
+        if base.exists():
+            for entry in sorted(base.glob(pattern), reverse=True):
+                if _is_jdk21(entry, java_name):
+                    return str(entry / "bin" / java_name)
+    return shutil.which("java") or ""
+
+
 @pytest.fixture(scope="session")
 def bridge_java_server():
     """Start the compiled Java BridgeHttpServer in standalone mode for the entire test session."""
@@ -21,10 +51,10 @@ def bridge_java_server():
         / "java"
         / "main"
     )
-    java_exe = shutil.which("java")
+    java_exe = _find_jdk21_java()
     if not java_exe or not classes_dir.is_dir():
         pytest.fail(
-            "Put JDK 21 on PATH and run the bridge-mod Gradle build before pytest."
+            "Put JDK 21 on PATH/JAVA_HOME and run the bridge-mod Gradle build before pytest."
         )
     port = 28898
     token = secrets.token_urlsafe(32)

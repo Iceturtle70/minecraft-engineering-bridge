@@ -1,4 +1,4 @@
-"""Smart Test Generator for Minecraft Engineering Bridge 4.1.
+"""Smart Test Generator for Minecraft Engineering Bridge 5.1.
 
 Synthesizes deterministic unit, integration, and live E2E test scenarios from
 Fabric Java source code, Data Components, BlockStates, and historical regression signatures.
@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("SmartTestGenerator")
 
@@ -31,11 +31,11 @@ class GeneratedTestCase:
     name: str
     test_type: str  # UNIT, INTEGRATION, E2E
     mod_id: str
-    fixture_setup: Dict[str, Any] = field(default_factory=dict)
-    actions: List[Dict[str, Any]] = field(default_factory=list)
-    assertions: List[GeneratedAssertion] = field(default_factory=list)
+    fixture_setup: dict[str, Any] = field(default_factory=dict)
+    actions: list[dict[str, Any]] = field(default_factory=list)
+    assertions: list[GeneratedAssertion] = field(default_factory=list)
     rationale: str = ""
-    source_reference: Optional[str] = None
+    source_reference: str | None = None
 
 
 @dataclass
@@ -47,23 +47,23 @@ class TestGenerationReport:
     unit_tests_count: int
     integration_tests_count: int
     e2e_tests_count: int
-    tests: List[GeneratedTestCase] = field(default_factory=list)
+    tests: list[GeneratedTestCase] = field(default_factory=list)
 
 
 class SmartTestGenerator:
     """Generates targeted test cases with concrete assertions based on mod introspection."""
 
-    def __init__(self, workspace_path: Optional[Path] = None):
+    def __init__(self, workspace_path: Path | None = None):
         self.workspace_path = workspace_path or Path(".")
 
     def generate_from_source(
         self,
         java_source_code: str,
         mod_id: str = "unknown_mod",
-        file_path: Optional[str] = None,
+        file_path: str | None = None,
     ) -> TestGenerationReport:
         """Parses Java source code to detect items, blocks, events, and mixins, generating matching tests."""
-        tests: List[GeneratedTestCase] = []
+        tests: list[GeneratedTestCase] = []
 
         # 1. Detect Item registrations & Data Components
         item_pattern = re.compile(
@@ -113,7 +113,7 @@ class SmartTestGenerator:
         e2e_cnt = sum(1 for t in tests if t.test_type == "E2E")
 
         return TestGenerationReport(
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             mod_id=mod_id,
             total_generated=len(tests),
             unit_tests_count=unit_cnt,
@@ -122,7 +122,7 @@ class SmartTestGenerator:
             tests=tests,
         )
 
-    def _generate_item_tests(self, mod_id: str, item_id: str, file_path: Optional[str]) -> List[GeneratedTestCase]:
+    def _generate_item_tests(self, mod_id: str, item_id: str, file_path: str | None) -> list[GeneratedTestCase]:
         full_item_id = f"{mod_id}:{item_id}"
         return [
             GeneratedTestCase(
@@ -161,7 +161,7 @@ class SmartTestGenerator:
                 actions=[
                     {"action": "GIVE_ITEM", "item_id": full_item_id, "count": 1},
                     {"action": "SELECT_HOTBAR", "slot_index": 0},
-                    {"action": "PERFORM_ACTION", "action": "USE", "hand": "MAIN_HAND", "duration_ms": 250},
+                    {"action": "PERFORM_ACTION", "action_type": "USE", "hand": "MAIN_HAND", "duration_ms": 250},
                 ],
                 assertions=[
                     GeneratedAssertion(
@@ -182,7 +182,7 @@ class SmartTestGenerator:
             ),
         ]
 
-    def _generate_block_tests(self, mod_id: str, block_id: str, file_path: Optional[str]) -> List[GeneratedTestCase]:
+    def _generate_block_tests(self, mod_id: str, block_id: str, file_path: str | None) -> list[GeneratedTestCase]:
         full_block_id = f"{mod_id}:{block_id}"
         return [
             GeneratedTestCase(
@@ -207,7 +207,7 @@ class SmartTestGenerator:
             ),
         ]
 
-    def _generate_event_tests(self, mod_id: str, java_source: str, file_path: Optional[str]) -> List[GeneratedTestCase]:
+    def _generate_event_tests(self, mod_id: str, java_source: str, file_path: str | None) -> list[GeneratedTestCase]:
         return [
             GeneratedTestCase(
                 test_id=f"test_{mod_id}_event_callback_integrity",

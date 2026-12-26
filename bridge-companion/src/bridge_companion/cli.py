@@ -376,8 +376,8 @@ def main() -> None:
     scenario_parser.add_argument("--world", default="Engineering_Autonomous_Test_World", help="Target test world")
     scenario_parser.add_argument("--output", "-o", default=None, help="Output markdown report file")
 
-    # Perception 3.0 Command Group
-    percep_parser = subparsers.add_parser("perception", help="World Perception & Spatial Intelligence 3.0")
+    # Perception Command Group
+    percep_parser = subparsers.add_parser("perception", help="World Perception & Spatial Intelligence")
     percep_sub = percep_parser.add_subparsers(dest="percep_command")
 
     p_block = percep_sub.add_parser("block", help="Inspect single block and BlockStates")
@@ -426,7 +426,7 @@ def main() -> None:
     p_track = percep_sub.add_parser("track", help="Track entity state and motion")
     p_track.add_argument("uuid", help="Entity UUID")
 
-    p_player = percep_sub.add_parser("player", help="Read player spatial perception, look vector, crosshair")
+    percep_sub.add_parser("player", help="Read player spatial perception, look vector, crosshair")
 
     p_spatial = percep_sub.add_parser("spatial", help="Query spatial occupancy and walkability")
     p_spatial.add_argument("x", type=int)
@@ -460,7 +460,8 @@ def main() -> None:
     p_suite.add_argument("--world", default="Benchmark_Test_World", help="Target test world")
     p_suite.add_argument("--output", "-o", default=None, help="Path to write Markdown report")
 
-    # Register tracing on the same diagnostics parser as the JVM commands.
+    # Register tracing & event subcommands on the diagnostics parser above
+
     d_events = diag_sub.add_parser("events", help="Query recorded events ring buffer")
     d_events.add_argument("--type", default=None, help="Filter event type")
     d_events.add_argument("--correlation-id", default=None, help="Filter correlation ID")
@@ -488,8 +489,8 @@ def main() -> None:
     d_tend = diag_sub.add_parser("trace-end", help="End mod interaction trace")
     d_tend.add_argument("trace_id", help="Trace session identifier")
 
-    # Bridge 4.0 Inspection Command Group
-    insp_parser = subparsers.add_parser("inspect", help="Data Components & Registry Inspection 4.0")
+    # Inspection Command Group
+    insp_parser = subparsers.add_parser("inspect", help="Data Components & Registry Inspection")
     insp_sub = insp_parser.add_subparsers(dest="insp_command")
 
     i_item = insp_sub.add_parser("item", help="Inspect item 1.21.1 Data Components")
@@ -514,8 +515,8 @@ def main() -> None:
     i_tag.add_argument("--id", default="minecraft:item", help="Registry ID")
     i_tag.add_argument("--tag", default="minecraft:axes", help="Tag ID")
 
-    # Bridge 4.0 Testing Command Group
-    test_parser = subparsers.add_parser("testing", help="Deterministic Automated Test Harness 4.0")
+    # Testing Command Group
+    test_parser = subparsers.add_parser("testing", help="Deterministic Automated Test Harness")
     test_sub = test_parser.add_subparsers(dest="test_command")
 
     t_setup = test_sub.add_parser("fixture-setup", help="Setup deterministic test fixture")
@@ -831,7 +832,7 @@ def main() -> None:
                 elif target_scen == "rocket":
                     reports = [engine.run_endless_rocket_scenario(target_world=args.world)]
                 elif target_scen == "all":
-                    reports = engine.run_all_example_scenarios(target_world=args.world)
+                    reports = engine.run_all_demo_scenarios(target_world=args.world)
                 else:
                     reports = [engine.run_minimal_prototype_scenario(target_world=args.world)]
 
@@ -912,11 +913,14 @@ def main() -> None:
 
         elif args.command == "diagnostics":
             if args.diag_command == "threads":
-                print(json.dumps(client.get_threads_diagnostics(), indent=2))
+                res = client.get_threads_diagnostics()
+                print(json.dumps(res, indent=2))
             elif args.diag_command == "gc":
-                print(json.dumps(client.get_gc_diagnostics(), indent=2))
+                res = client.get_gc_diagnostics()
+                print(json.dumps(res, indent=2))
             elif args.diag_command == "spark":
-                print(json.dumps(client.get_spark_diagnostics(), indent=2))
+                res = client.get_spark_diagnostics()
+                print(json.dumps(res, indent=2))
             elif args.diag_command == "events":
                 res = client.query_events(event_type=args.type, correlation_id=args.correlation_id, since_tick=args.since_tick, limit=args.limit)
                 print(json.dumps(res.model_dump(), indent=2))
@@ -924,7 +928,7 @@ def main() -> None:
                 res = client.query_packets(direction=args.direction, packet_type=args.type, limit=args.limit)
                 print(json.dumps(res.model_dump(), indent=2))
             elif args.diag_command == "packet-config":
-                en = True if args.enable else (False if args.disable else True)
+                en = True if args.enable else not args.disable
                 res = client.set_packet_tracing(enabled=en)
                 print(json.dumps(res.model_dump(), indent=2))
             elif args.diag_command == "ticks":

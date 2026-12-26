@@ -10,10 +10,22 @@ public record ItemStackSummary(
     String customName,
     List<String> lore,
     boolean glint,
-    Map<String, Integer> enchantments
+    Map<String, Integer> enchantments,
+    String componentsSnbt
 ) {
+    public ItemStackSummary(
+        String itemId,
+        int count,
+        String customName,
+        List<String> lore,
+        boolean glint,
+        Map<String, Integer> enchantments
+    ) {
+        this(itemId, count, customName, lore, glint, enchantments, null);
+    }
+
     public static ItemStackSummary empty() {
-        return new ItemStackSummary("minecraft:air", 0, null, Collections.emptyList(), false, Collections.emptyMap());
+        return new ItemStackSummary("minecraft:air", 0, null, Collections.emptyList(), false, Collections.emptyMap(), null);
     }
 
     public boolean isEmpty() {

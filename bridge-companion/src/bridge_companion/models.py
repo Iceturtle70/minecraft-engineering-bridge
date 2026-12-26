@@ -5,13 +5,13 @@ All models strictly conform to the Phase I/III Architecture & API Specification.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class VerificationStatus(str, Enum):
+class VerificationStatus(StrEnum):
     """Integrity and verification status for every exposed state field."""
 
     VERIFIED = "VERIFIED"

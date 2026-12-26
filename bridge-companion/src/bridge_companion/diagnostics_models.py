@@ -1,8 +1,7 @@
-"""Diagnostics and tracing data models for Minecraft Engineering Bridge 4.0."""
+"""Diagnostics and tracing data models for Minecraft Engineering Bridge 5.1."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from .perception_models import PerceptionMetadata
@@ -13,17 +12,17 @@ class BridgeEventRecord(BaseModel):
     timestamp: int
     tick: int
     event_type: str
-    affected_ids: List[str] = Field(default_factory=list)
-    pos: Optional[Dict[str, float]] = None
+    affected_ids: list[str] = Field(default_factory=list)
+    pos: dict[str, float] | None = None
     thread: str = "Client thread"
-    correlation_id: Optional[str] = None
+    correlation_id: str | None = None
     provenance: str = "CLIENT_LOCAL"
     verification_status: str = "VERIFIED"
 
 
 class EventQueryResponse(BaseModel):
     count: int
-    events: List[BridgeEventRecord] = Field(default_factory=list)
+    events: list[BridgeEventRecord] = Field(default_factory=list)
     metadata: PerceptionMetadata
 
 
@@ -42,7 +41,7 @@ class PacketTraceRecord(BaseModel):
 class PacketQueryResponse(BaseModel):
     enabled: bool
     count: int
-    packets: List[PacketTraceRecord] = Field(default_factory=list)
+    packets: list[PacketTraceRecord] = Field(default_factory=list)
     metadata: PerceptionMetadata
 
 
@@ -75,7 +74,7 @@ class TickStats(BaseModel):
 
 class TickDiagnosticsResponse(BaseModel):
     stats: TickStats
-    history: List[TickTelemetryRecord] = Field(default_factory=list)
+    history: list[TickTelemetryRecord] = Field(default_factory=list)
     metadata: PerceptionMetadata
 
 
@@ -85,9 +84,9 @@ class ModInteractionReport(BaseModel):
     started_tick: int
     ended_tick: int
     duration_ms: float
-    target_block: Optional[str] = None
-    held_item: Optional[str] = None
+    target_block: str | None = None
+    held_item: str | None = None
     hypothesis: str = ""
     verification_status: str = "VERIFIED"
-    involved_mods: List[str] = Field(default_factory=list)
+    involved_mods: list[str] = Field(default_factory=list)
     metadata: PerceptionMetadata

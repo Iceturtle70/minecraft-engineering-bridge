@@ -76,8 +76,8 @@ public class CapabilityRegistry {
             "player.action.use",
             "Use Item / Right Click",
             "PLAYER_CONTROL",
-            "Perform right click / item use on main hand or offhand.",
-            List.of("hand", "duration_ms", "allow_mutations"),
+            "Perform right click / item or crosshair block/entity interaction on main hand or offhand with optional sneak.",
+            List.of("hand", "duration_ms", "sneak", "allow_mutations"),
             "MUTATING_TEST",
             "1.21.1",
             Capability.VERIFIED_MOCK_ONLY
@@ -165,8 +165,8 @@ public class CapabilityRegistry {
             "inventory.give",
             "Give Test Item",
             "INVENTORY",
-            "Spawn test item into player hotbar/inventory.",
-            List.of("item_id", "count", "custom_name", "allow_mutations"),
+            "Spawn test item into player hotbar/inventory with optional custom name, lore, custom_data, and 1.21.1 components_snbt.",
+            List.of("item_id", "count", "custom_name", "lore", "custom_data", "components_snbt", "allow_mutations"),
             "MUTATING_TEST",
             "1.21.1",
             Capability.VERIFIED_MOCK_ONLY
@@ -211,7 +211,7 @@ public class CapabilityRegistry {
             "gui.screen.inspect",
             "Inspect Open Screen",
             "GUI",
-            "Inspect currently active Minecraft GUI screen, class name, title, widgets, and ScreenHandler slots.",
+            "Inspect currently active Minecraft GUI screen, dimensions, HandledScreen coordinates, recursive widgets with tooltips, and ScreenHandler slots.",
             Collections.emptyList(),
             "READ_ONLY",
             "1.21.1",
@@ -273,6 +273,17 @@ public class CapabilityRegistry {
             Capability.IMPLEMENTED
         ));
 
+        register(new Capability(
+            "gui.mouse.interact",
+            "GUI Mouse Click / Scroll Interaction",
+            "GUI",
+            "Execute coordinate-based mouse click, press, release, scroll, or move on active screen with optional Shift/Ctrl modifiers.",
+            List.of("x", "y", "button", "action", "scroll_delta", "horizontal_delta", "shift", "ctrl", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
         // World & Blocks
         register(new Capability(
             "world.block.mine",
@@ -297,14 +308,36 @@ public class CapabilityRegistry {
         ));
 
         register(new Capability(
+            "world.block.interact",
+            "Interact With Block",
+            "WORLD_INTERACTIONS",
+            "Perform right-click interaction on block coordinates with face, hand, sneak, and inside_block control.",
+            List.of("x", "y", "z", "face", "hand", "sneak", "inside_block", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
             "world.command.execute",
             "Execute Safe Command",
             "WORLD_INTERACTIONS",
-            "Execute authorized gameplay test command (e.g. /gamemode, /effect, /damage).",
+            "Execute authorized gameplay test command with direct IntegratedServer feedback and return value.",
             List.of("command", "allow_mutations"),
             "MUTATING_TEST",
             "1.21.1",
             Capability.VERIFIED_MOCK_ONLY
+        ));
+
+        register(new Capability(
+            "world.command.batch",
+            "Execute Command Batch",
+            "WORLD_INTERACTIONS",
+            "Execute a batch of authorized commands synchronously on IntegratedServer with direct per-command feedback.",
+            List.of("commands", "stop_on_error", "include_feedback", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
         ));
 
         register(new Capability(
@@ -423,8 +456,8 @@ public class CapabilityRegistry {
             "world.block_entity.inspect",
             "Inspect Block Entity",
             "WORLD_PERCEPTION",
-            "Universal block entity data inspection including modded BEs and custom NBT/components.",
-            List.of("x", "y", "z"),
+            "Universal block entity data inspection including modded BEs, Fabric Transfer API storage, and server NBT (SNBT + JSON).",
+            List.of("x", "y", "z", "side"),
             "READ_ONLY",
             "1.21.1",
             Capability.IMPLEMENTED
@@ -434,8 +467,8 @@ public class CapabilityRegistry {
             "world.container.inspect",
             "Universal Container Inspection",
             "WORLD_PERCEPTION",
-            "Inspect chests, double chests, barrels, hoppers, furnaces with full slot contents and cook/burn progress.",
-            List.of("x", "y", "z"),
+            "Inspect chests, double chests, barrels, hoppers, furnaces, and Fabric Transfer API (ItemStorage.SIDED) storages with optional side and NBT.",
+            List.of("x", "y", "z", "side", "include_nbt"),
             "READ_ONLY",
             "1.21.1",
             Capability.IMPLEMENTED
@@ -858,6 +891,173 @@ public class CapabilityRegistry {
             "MEMORY",
             "Stores verified test evidence, regression findings, or diagnostics linked to commit hash and temporal snapshots.",
             List.of("evidenceType", "claim", "data", "commitHash"),
+            "ADMIN",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        // Bridge 5.0 High-Efficiency Agent Capabilities
+        register(new Capability(
+            "gui.semantic.act",
+            "Semantic GUI Selector Interaction",
+            "GUI",
+            "Resolve widget or slot selectors (tooltip~=, text~=, widget:index=, slot:item=, slot:, xy:) to screen coordinates, interact, and return slot/tooltip deltas.",
+            List.of("selector", "button", "action", "scroll_delta", "horizontal_delta", "shift", "ctrl", "wait_ticks", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "pipeline.execute",
+            "Atomic Execution Pipeline",
+            "TESTING",
+            "Execute multi-step gameplay, GUI, wait_for, assertion, and auto-rollback workflows in a single atomic request.",
+            List.of("steps", "stop_on_error", "checkpoint_box", "auto_rollback", "compact", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "world.checkpoint.create",
+            "Create World Region Checkpoint",
+            "WORLD_INTERACTIONS",
+            "Capture an in-memory snapshot of block states, BlockEntity NBT, and player state for deterministic rollback.",
+            List.of("checkpoint_id", "min_x", "min_y", "min_z", "max_x", "max_y", "max_z", "include_player", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "world.checkpoint.rollback",
+            "Rollback World Region Checkpoint",
+            "WORLD_INTERACTIONS",
+            "Restore block states, BlockEntity NBT, and player state from a captured checkpoint in milliseconds.",
+            List.of("checkpoint_id", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "testing.tick.control",
+            "Server Tick Freeze & Step Control",
+            "TESTING",
+            "Control IntegratedServer TickManager (STATUS, FREEZE, UNFREEZE, STEP, SPRINT, RATE) for deterministic timing.",
+            List.of("action", "ticks", "rate", "wait", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "diagnostics.mixins.inspect",
+            "Live JVM Mixin Inspector",
+            "DIAGNOSTICS",
+            "Inspect applied SpongeMixin targets, priorities, configs, and owning mod IDs in the live JVM.",
+            List.of("target", "mod_id"),
+            "READ_ONLY",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "diagnostics.errors.query",
+            "Query Live Error Ring Buffer",
+            "DIAGNOSTICS",
+            "Query deduplicated runtime errors, warnings, and truncated stack frames captured by LiveLogSentinel.",
+            List.of("since_id", "limit"),
+            "READ_ONLY",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        // Bridge 5.1 Live Creative Studio Capabilities
+        register(new Capability(
+            "studio.shader.status",
+            "Query Live Shader Pipeline Status",
+            "STUDIO",
+            "Inspect Iris pipeline status, active shaderpack, options, profile info, and parsed GLSL errors.",
+            List.of(),
+            "READ_ONLY",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.shader.reload",
+            "Live Shader Reload & Option Override",
+            "STUDIO",
+            "Apply shaderpack or option overrides, reload Iris pipeline live, measure compile time, and return structured GLSL diagnostics.",
+            List.of("pack_name", "enabled", "options", "reset_options", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.image.diff",
+            "Visual Look-Dev PNG Image Diff",
+            "STUDIO",
+            "Compute MSE, PSNR, mean luminance, clipping percentages, changed pixel ratio, and optional amplified diff overlay PNG.",
+            List.of("before_path", "after_path", "write_diff_image", "diff_output_path", "pixel_threshold"),
+            "READ_ONLY",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.packs.list",
+            "List Resource & Data Packs",
+            "STUDIO",
+            "Enumerate available and enabled resource packs and data packs along with their directories.",
+            List.of(),
+            "READ_ONLY",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.resourcepack.apply",
+            "Live Apply & Reload Resource Packs",
+            "STUDIO",
+            "Enable or disable resource packs, trigger client.reloadResources(), and return missing texture/model/shader warnings.",
+            List.of("enable", "disable", "reload", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.datapack.reload",
+            "Live Server Data Pack Reload",
+            "STUDIO",
+            "Enable or disable integrated server datapacks, execute server.reloadResources(), and report JSON/codec errors.",
+            List.of("enable", "disable", "allow_mutations"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.mod.hotswap",
+            "Remapped Mod Build & JDWP HotSwap",
+            "STUDIO",
+            "Incrementally build remapped Fabric 1.21.1 mod classes and redefine changed bytecode over loopback JDWP without restarting.",
+            List.of("project_dir", "jdwp_port", "mapping_mode"),
+            "MUTATING_TEST",
+            "1.21.1",
+            Capability.IMPLEMENTED
+        ));
+
+        register(new Capability(
+            "studio.project.scaffold",
+            "Scaffold Mod / Shader / Pack Project",
+            "STUDIO",
+            "Generate compilable Fabric 1.21.1 mod, Iris shaderpack, 1.21.1 resource pack, or data pack templates in allowed studio workspaces.",
+            List.of("kind", "name", "workspace_root", "mod_id", "author"),
             "ADMIN",
             "1.21.1",
             Capability.IMPLEMENTED

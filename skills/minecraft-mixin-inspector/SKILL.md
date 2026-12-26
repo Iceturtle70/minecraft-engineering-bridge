@@ -1,45 +1,42 @@
 ---
 name: minecraft-mixin-inspector
-description: Mixin architecture inspection, injection conflict detection, bytecode analysis, and Remap/At verification for Fabric 1.21.1.
+description: Live JVM SpongeMixin inspection, injection conflict detection, ModernFix-resilient MixinProcessor querying, bytecode verification, and Remap/At checks for Fabric 1.21.1.
 ---
 
-# Minecraft Mixin Inspector Skill (Bridge 4.1)
+# Minecraft Mixin Inspector Skill (Bridge 5.1)
 
-Precision mixin engineering, bytecode verification, and collision detection skill for Fabric mods.
+Precision mixin engineering, live JVM introspection, bytecode verification, and collision detection skill for Fabric 1.21.1 mods.
 
 ## Activation Criteria
 Activate this skill whenever:
 - A mod fails at launch with `MixinApplyError`, `ClassNotFoundException`, or `NoSuchMethodError`.
-- Multiple mods target the same Minecraft method (e.g. `ClientPlayerEntity`, `MinecraftClient`).
-- Diagnosing `@Overwrite` or fragile `@Redirect` collisions.
-- Validating `@Inject` callback parameters, injection points (`HEAD`, `RETURN`, `INVOKE`), and cancellable flags.
+- Multiple mods target the same Minecraft class (`MinecraftClient`, `HandledScreen`, `ClientConnection`, `ClientPlayerEntity`).
+- Checking which mods inject into a target class at runtime (including with ModernFix installed).
+- Validating refmap Intermediary mappings and `@Inject`/`@WrapOperation`/`@Redirect` priorities.
 
 ## Mixin Discipline & Best Practices
 1. **Never use `@Overwrite` in production:** Always prefer non-destructive `@Inject` or `@WrapOperation` (MixinExtras).
 2. **Avoid `@Redirect`:** Prefer `@WrapOperation` or `@ModifyVariable` because two redirects on the same opcode crash the class loader.
-3. **Explicit Cancellable Guard:** Only call `ci.cancel()` if the annotation explicitly sets `cancellable = true`. Check `ci.isCancelled()` before acting.
-4. **Clean Slices:** Narrow `@Inject` scope using `@Slice` to avoid unexpected multiple injections inside loops.
+3. **Explicit Cancellable Guard:** Only call `ci.cancel()` when `cancellable = true`.
+4. **Verify Refmap & Live Load:** Confirm target mixins appear in `mc_diagnose(action="mixins")` with zero entries in `mc_diagnose(action="errors")`.
 
-## Audit Workflow
+## Live Inspection & Audit Workflow
 
-### Scan Injection Conflicts
+### Inspect Applied Mixins in the Live JVM
+`GET /api/v1/diagnostics/mixins` (`LiveMixinInspector`) reads live `MixinProcessor` configs and `mixinMapping` directly, resolving both Yarn and Intermediary names (`MinecraftClient`, `HandledScreen`, `ClientConnection`, `*`):
 ```python
-# MCP Tool: minecraft_analyze_mod_conflicts
-report = client.analyze_mod_conflicts()
-for conflict in report.conflicts:
-    if conflict.conflict_type in ("MIXIN_TARGET_COLLISION", "OVERWRITE_COLLISION"):
-        print(f"CRITICAL COLLISION on {conflict.target_element}: {conflict.description}")
-        print(f"Resolution: {conflict.resolution}")
+# Router MCP: mc_diagnose(action="mixins", params={"target": "HandledScreen"})
+res = client.inspect_mixins("HandledScreen")
+for m in res.mixins:
+    print(f"[{m.priority}] {m.mixin_class} ({m.owner_mod_id}) -> {m.targets}")
 ```
 
-### Trace Correlated Mod Injections
+### Audit Injection Collisions & Trace Execution
 ```python
-# MCP Tool: minecraft_trace_mod
-trace = client.begin_mod_trace(
-    trace_id="trace_mixin_player_tick",
-    action_name="PLAYER_TICK",
-    target_block=None
-)
-# Perform action...
-result = client.end_mod_trace("trace_mixin_player_tick")
+# Router MCP: mc_diagnose(action="mod_conflicts")
+conflicts = client.analyze_mod_conflicts()
+
+# Router MCP: mc_diagnose(action="trace_begin" | "trace_end")
+client.begin_mod_trace(trace_id="trace_mixin_check", action_name="GUI_INTERACT")
+result = client.end_mod_trace("trace_mixin_check")
 ```

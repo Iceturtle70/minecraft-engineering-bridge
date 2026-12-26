@@ -3,6 +3,7 @@ package net.engineeringbridge.server;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import net.engineeringbridge.adapter.MinecraftAdapter;
+import net.engineeringbridge.gameplay.GameplayController;
 import net.engineeringbridge.adapter.MinecraftAdapterFactory;
 import net.engineeringbridge.snapshot.TemporalHistoryResponse;
 import net.engineeringbridge.snapshot.TemporalStateSnapshot;
@@ -19,9 +20,11 @@ import java.util.*;
 
 public class TestingHandler implements HttpHandler {
     private final MinecraftAdapter adapter;
+    private final GameplayController gameplayController;
 
     public TestingHandler(MinecraftAdapter adapter) {
         this.adapter = adapter != null ? adapter : MinecraftAdapterFactory.getAdapter();
+        this.gameplayController = new GameplayController(this.adapter);
     }
 
     public TestingHandler() {
@@ -38,8 +41,11 @@ public class TestingHandler implements HttpHandler {
                 case "/api/v1/testing/assert" -> handleAssert(exchange);
                 case "/api/v1/testing/snapshot" -> handleSnapshot(exchange);
                 case "/api/v1/testing/history" -> handleHistory(exchange);
+                case "/api/v1/testing/tick" -> handleTickControl(exchange);
                 default -> sendResponse(exchange, 404, "{\"error\":\"Unknown testing endpoint\"}");
             }
+        } catch (SecurityException se) {
+            sendResponse(exchange, 403, "{\"status\":\"FAILED\",\"success\":false,\"error\":\"" + escapeJson(se.getMessage()) + "\"}");
         } catch (Exception e) {
             e.printStackTrace();
             sendResponse(exchange, 500, "{\"error\":\"Internal server error: " + escapeJson(e.getMessage()) + "\"}");
@@ -178,6 +184,37 @@ public class TestingHandler implements HttpHandler {
         sb.append("}");
 
         sendResponse(exchange, 200, sb.toString());
+    }
+
+    private void handleTickControl(HttpExchange exchange) throws IOException {
+        Map<String, Object> json = SimpleJsonParser.parseObject(readRequestBody(exchange));
+        String action = SimpleJsonParser.getString(json, "action");
+        if (action == null || action.isBlank()) {
+            action = "STATUS";
+        }
+        boolean isMutating = !"STATUS".equalsIgnoreCase(action);
+        if (isMutating) {
+            boolean allowMutations = SimpleJsonParser.getBoolean(json, "allow_mutations", false);
+            gameplayController.validateMutationPermission(allowMutations);
+        }
+        int ticks = SimpleJsonParser.getInt(json, "ticks", 1);
+        float rate = SimpleJsonParser.getFloat(json, "rate", 20.0f);
+        boolean wait = SimpleJsonParser.getBoolean(json, "wait", true);
+        var res = adapter.controlTicks(action, ticks, rate, wait);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", res.success() ? "OK" : "FAILED");
+        out.put("success", res.success());
+        out.put("action", res.action());
+        out.put("frozen", res.frozen());
+        out.put("stepping", res.stepping());
+        out.put("sprinting", res.sprinting());
+        out.put("tick_rate", res.tickRate());
+        out.put("world_time", res.worldTime());
+        out.put("ticks_advanced", res.ticksAdvanced());
+        if (res.message() != null) out.put("message", res.message());
+        if (res.error() != null) out.put("error", res.error());
+        sendResponse(exchange, res.success() ? 200 : 400, SimpleJsonParser.toJson(out));
     }
 
     private String serializeSnapshot(TemporalStateSnapshot s) {

@@ -1,8 +1,9 @@
-"""Data models for World Perception & Spatial Intelligence Engine 3.0."""
+"""Data models for World Perception & Spatial Intelligence Engine (Bridge 5.1)."""
 
 from __future__ import annotations
 
 from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -96,6 +97,10 @@ class ContainerInspection(BaseModel):
     fuel_time: int | None = None
     energy_stored: float | None = None
     energy_max: float | None = None
+    storage_source: str | None = None
+    storage_side: str | None = None
+    nbt_snbt: str | None = None
+    nbt: dict[str, Any] | None = None
     metadata: PerceptionMetadata = Field(default_factory=PerceptionMetadata)
 
 
@@ -283,3 +288,29 @@ class ObservationDiff(BaseModel):
     added_entities_count: int = 0
     removed_entities_count: int = 0
     metadata: PerceptionMetadata = Field(default_factory=PerceptionMetadata)
+
+
+class WorldCheckpointSummary(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    checkpoint_id: str = ""
+    min_pos: Position3D | None = None
+    max_pos: Position3D | None = None
+    block_count: int = 0
+    block_entity_count: int = 0
+    includes_player: bool = True
+    created_tick: int = 0
+    timestamp_ms: int = 0
+    error: str | None = None
+
+
+class WorldRollbackResponse(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    checkpoint_id: str = ""
+    restored_blocks: int = 0
+    restored_block_entities: int = 0
+    restored_player: bool = False
+    removed_entities: int = 0
+    duration_ms: int = 0
+    error: str | None = None

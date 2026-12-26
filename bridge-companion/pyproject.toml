@@ -1,7 +1,7 @@
 [project]
 name = "bridge-companion"
-version = "4.1.0"
-description = "Python client, CLI and MCP tools for testing Minecraft Fabric mods in isolated environments"
+version = "5.1.0"
+description = "Companion client, Router MCP server, Live Creative Studio, and diagnostics suite for Minecraft Engineering Bridge 5.1 (Fabric 1.21.1)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -16,6 +16,14 @@ dependencies = [
 bridge-cli = "bridge_companion.cli:main"
 bridge-companion = "bridge_companion.cli:main"
 bridge-mcp = "bridge_companion.mcp_server:main"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["E501"]
 
 [build-system]
 requires = ["uv_build>=0.12.9,<0.13.0"]

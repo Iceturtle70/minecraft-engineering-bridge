@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -39,6 +41,7 @@ class ItemStack(BaseModel):
     lore: list[str] = Field(default_factory=list)
     glint: bool = False
     enchantments: dict[str, int] = Field(default_factory=dict)
+    components_snbt: str | None = None
 
 
 class AccessorySlot(BaseModel):
@@ -55,6 +58,8 @@ class Inventory(BaseModel):
     armor: dict[str, ItemStack] = Field(default_factory=dict)
     accessories: list[AccessorySlot] = Field(default_factory=list)
     main_inventory: list[ItemStack] = Field(default_factory=list)
+    rev: int | None = None
+    unchanged: bool = False
 
 
 class PlayerSummary(BaseModel):
@@ -82,9 +87,11 @@ class WorldSummary(BaseModel):
 class PlayerStateResponse(BaseModel):
     adapter_type: str = "UNKNOWN"
     is_live: bool = False
-    in_game: bool
+    in_game: bool = True
     player: PlayerSummary | None = None
     world: WorldSummary | None = None
+    rev: int | None = None
+    unchanged: bool = False
 
 
 class GameplayActionResponse(BaseModel):
@@ -95,6 +102,36 @@ class GameplayActionResponse(BaseModel):
     action: str = ""
     message: str | None = None
     error: str | None = None
+    feedback: list[str] = Field(default_factory=list)
+    command_success: bool | None = None
+    command_result: int | None = None
+    action_result: str | None = None
+    handled: bool | None = None
+    screen_before: str | None = None
+    screen_after: str | None = None
+    live_errors: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CommandExecutionResult(BaseModel):
+    index: int
+    command: str
+    success: bool = True
+    result_value: int = 0
+    feedback: list[str] = Field(default_factory=list)
+
+
+class CommandBatchResponse(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    adapter_type: str = "UNKNOWN"
+    is_live: bool = False
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    stopped_early: bool = False
+    duration_ms: int = 0
+    error: str | None = None
+    results: list[CommandExecutionResult] = Field(default_factory=list)
 
 
 class ScreenshotResponse(BaseModel):
@@ -104,6 +141,12 @@ class ScreenshotResponse(BaseModel):
     path: str | None = None
     width: int = 0
     height: int = 0
+    original_width: int = 0
+    original_height: int = 0
+    cropped: bool = False
+    annotated: bool = False
+    scale_factor: float = 1.0
+    legend: dict[str, str] = Field(default_factory=dict)
     timestamp: int = 0
     error: str | None = None
 
@@ -131,15 +174,124 @@ class GuiWidget(BaseModel):
     height: int
     active: bool
     visible: bool
+    tooltip: str | None = None
+    depth: int = 0
 
 
 class GuiState(BaseModel):
     has_active_screen: bool = False
     screen_class: str | None = None
+    screen_type: str | None = None
     screen_title: str | None = None
+    screen_width: int = 0
+    screen_height: int = 0
+    gui_left: int | None = None
+    gui_top: int | None = None
+    background_width: int | None = None
+    background_height: int | None = None
     slot_count: int = 0
     slots: list[GuiSlot] = Field(default_factory=list)
     widgets: list[GuiWidget] = Field(default_factory=list)
+    rev: int | None = None
+    unchanged: bool = False
+
+
+class GuiActResponse(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    action: str = "GUI_ACT"
+    adapter_type: str = "UNKNOWN"
+    is_live: bool = False
+    selector: str | None = None
+    matched_kind: str | None = None
+    matched_x: float = 0.0
+    matched_y: float = 0.0
+    handled: bool = False
+    screen_before: str | None = None
+    screen_after: str | None = None
+    screen_type_after: str | None = None
+    tooltip_before: str | None = None
+    tooltip_after: str | None = None
+    slot_deltas: list[dict[str, Any]] = Field(default_factory=list)
+    live_errors: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+
+
+class PipelineStepResult(BaseModel):
+    index: int = 0
+    op: str = ""
+    success: bool = True
+    duration_ms: int = 0
+    data: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class PipelineResponse(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    adapter_type: str = "UNKNOWN"
+    is_live: bool = False
+    total: int = 0
+    executed: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    stopped_early: bool = False
+    duration_ms: int = 0
+    checkpoint_id: str | None = None
+    rollback: dict[str, Any] | None = None
+    saved: dict[str, Any] = Field(default_factory=dict)
+    results: list[PipelineStepResult] = Field(default_factory=list)
+    live_errors: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+
+
+class TickControlResponse(BaseModel):
+    status: str = "OK"
+    success: bool = True
+    action: str = "STATUS"
+    frozen: bool = False
+    stepping: bool = False
+    sprinting: bool = False
+    tick_rate: float = 20.0
+    world_time: int = 0
+    ticks_advanced: int = 0
+    message: str | None = None
+    error: str | None = None
+
+
+class AppliedMixinInfo(BaseModel):
+    mixin_class: str
+    mixin_name: str = ""
+    config_name: str = ""
+    owner_mod_id: str = ""
+    priority: int = 1000
+    phase: str = "DEFAULT"
+    targets: list[str] = Field(default_factory=list)
+
+
+class MixinInspectionResponse(BaseModel):
+    target_class: str
+    resolved_internal_name: str = ""
+    count: int = 0
+    mixins: list[AppliedMixinInfo] = Field(default_factory=list)
+    error: str | None = None
+
+
+class CapturedLiveError(BaseModel):
+    id: int
+    timestamp_ms: int = 0
+    level: str = "ERROR"
+    logger: str = ""
+    exception_class: str = ""
+    message: str = ""
+    top_frames: list[str] = Field(default_factory=list)
+    count: int = 1
+
+
+class LiveErrorsResponse(BaseModel):
+    count: int = 0
+    latest_id: int = 0
+    errors: list[CapturedLiveError] = Field(default_factory=list)
 
 
 class TargetInfo(BaseModel):
@@ -200,3 +352,5 @@ class PlayerDamageRequest(BaseModel):
 class PlayerHealthRequest(BaseModel):
     health: float = 20.0
     allow_mutations: bool = True
+
+

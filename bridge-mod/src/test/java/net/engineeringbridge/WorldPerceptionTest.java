@@ -283,4 +283,33 @@ public class WorldPerceptionTest {
         assertTrue(body.contains("\"status\":\"NOT_LOADED\""));
         assertTrue(body.contains("\"loaded\":false"));
     }
+
+    @Test
+    public void testTransferApiContainerAndBlockEntityNbt() throws Exception {
+        // 1. Transfer API storage with explicit side
+        HttpResponse<String> transferResp = get("/api/v1/world/container/inspect?x=109&y=64&z=-200&side=north");
+        assertEquals(200, transferResp.statusCode());
+        String transferBody = transferResp.body();
+        assertTrue(transferBody.contains("\"block_entity_type\":\"toms_storage:inventory_connector\""));
+        assertTrue(transferBody.contains("\"storage_source\":\"FABRIC_TRANSFER_API\""));
+        assertTrue(transferBody.contains("\"storage_side\":\"north\""));
+        assertTrue(transferBody.contains("\"size\":288"));
+        assertTrue(transferBody.contains("\"item_id\":\"minecraft:iron_ingot\""));
+        assertTrue(transferBody.contains("\"nbt\":null"));
+
+        // 2. Non-container BlockEntity (Beacon) via block-entity/inspect
+        HttpResponse<String> beaconResp = get("/api/v1/world/block-entity/inspect?x=107&y=64&z=-200");
+        assertEquals(200, beaconResp.statusCode());
+        String beaconBody = beaconResp.body();
+        assertTrue(beaconBody.contains("\"status\":\"VERIFIED\""));
+        assertTrue(beaconBody.contains("\"block_entity_type\":\"minecraft:beacon\""));
+        assertTrue(beaconBody.contains("\"storage_source\":\"BLOCK_ENTITY_ONLY\""));
+        assertTrue(beaconBody.contains("\"nbt_snbt\":"));
+        assertTrue(beaconBody.contains("\"nbt\":{\"id\":\"minecraft:beacon\",\"Levels\":4"));
+
+        // 3. container/inspect with include_nbt=true
+        HttpResponse<String> chestNbtResp = get("/api/v1/world/container/inspect?x=104&y=64&z=-200&include_nbt=true");
+        assertEquals(200, chestNbtResp.statusCode());
+        assertTrue(chestNbtResp.body().contains("\"nbt\":{\"id\":\"minecraft:chest\""));
+    }
 }

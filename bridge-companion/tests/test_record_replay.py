@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import json
 from unittest.mock import MagicMock
+
 from bridge_companion.client import BridgeClient
+from bridge_companion.perception_models import PerceptionMetadata
 from bridge_companion.record_replay import (
-    RecordReplayEngine,
     RecordedAction,
+    RecordReplayEngine,
     ReplayReport,
     ScenarioRecording,
 )
-from bridge_companion.perception_models import PerceptionMetadata, PlayerPerception, Position3D
 from bridge_companion.testing_models import (
     AssertionRequest,
     AssertionResult,
@@ -30,7 +30,9 @@ def test_record_and_replay_with_mock_client():
         tick=100,
         metadata=meta,
     )
-    mock_client.get_status.return_value = MagicMock(minecraft=MagicMock(world_name="Engineering_Autonomous_Test_World"))
+    mock_client.get_status.return_value = MagicMock(
+        minecraft=MagicMock(world_name="Engineering_Autonomous_Test_World")
+    )
     mock_client.evaluate_assertion.return_value = AssertionResult(
         assertion_type="STATE",
         target="player.health",

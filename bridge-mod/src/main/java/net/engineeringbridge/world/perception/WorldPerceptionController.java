@@ -91,8 +91,12 @@ public class WorldPerceptionController {
     }
 
     public ContainerInspectionSummary inspectContainer(int x, int y, int z) {
+        return inspectContainer(x, y, z, null, false);
+    }
+
+    public ContainerInspectionSummary inspectContainer(int x, int y, int z, String side, boolean includeNbt) {
         try {
-            return adapter.inspectContainer(x, y, z);
+            return adapter.inspectContainer(x, y, z, side, includeNbt);
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Error inspecting container at (" + x + "," + y + "," + z + "): " + e.getMessage(), e);
             return ContainerInspectionSummary.notAccessible(new net.engineeringbridge.gameplay.Position3D(x, y, z), adapter.getDimension(), e.getMessage());
@@ -100,8 +104,12 @@ public class WorldPerceptionController {
     }
 
     public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z) {
+        return inspectBlockEntity(x, y, z, null);
+    }
+
+    public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z, String side) {
         try {
-            return adapter.inspectBlockEntity(x, y, z);
+            return adapter.inspectBlockEntity(x, y, z, side);
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Error inspecting block entity at (" + x + "," + y + "," + z + "): " + e.getMessage(), e);
             return ContainerInspectionSummary.notAccessible(new net.engineeringbridge.gameplay.Position3D(x, y, z), adapter.getDimension(), e.getMessage());
@@ -200,5 +208,42 @@ public class WorldPerceptionController {
             LOGGER.log(Level.WARNING, "Error diffing snapshots: " + e.getMessage(), e);
             return null;
         }
+    }
+
+    public net.engineeringbridge.world.WorldCheckpointSummary createWorldCheckpoint(
+        String checkpointId,
+        int minX,
+        int minY,
+        int minZ,
+        int maxX,
+        int maxY,
+        int maxZ,
+        boolean includePlayer
+    ) {
+        int x1 = Math.min(minX, maxX);
+        int x2 = Math.max(minX, maxX);
+        int y1 = Math.max(-64, Math.min(minY, maxY));
+        int y2 = Math.min(320, Math.max(minY, maxY));
+        int z1 = Math.min(minZ, maxZ);
+        int z2 = Math.max(minZ, maxZ);
+        long volume = (long) (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1);
+        if (volume > 32768L) {
+            return net.engineeringbridge.world.WorldCheckpointSummary.failed(
+                checkpointId,
+                "Checkpoint bounding box too large (" + volume + " > 32768 blocks)"
+            );
+        }
+        return adapter.createWorldCheckpoint(checkpointId, x1, y1, z1, x2, y2, z2, includePlayer);
+    }
+
+    public net.engineeringbridge.world.WorldRollbackResult rollbackWorldCheckpoint(String checkpointId) {
+        if (checkpointId == null || checkpointId.isBlank()) {
+            return net.engineeringbridge.world.WorldRollbackResult.failed("", "Missing required checkpoint_id");
+        }
+        return adapter.rollbackWorldCheckpoint(checkpointId.trim());
+    }
+
+    public java.util.List<net.engineeringbridge.world.WorldCheckpointSummary> listWorldCheckpoints() {
+        return adapter.listWorldCheckpoints();
     }
 }

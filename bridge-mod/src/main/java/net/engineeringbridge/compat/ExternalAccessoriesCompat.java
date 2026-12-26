@@ -9,6 +9,7 @@ import net.minecraft.component.type.LoreComponent;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryWrapper;
 
 import java.lang.reflect.Method;
 import java.util.*;
@@ -180,6 +181,10 @@ public final class ExternalAccessoriesCompat {
     }
 
     public static ItemStackSummary convertStack(ItemStack stack) {
+        return convertStack(stack, null);
+    }
+
+    public static ItemStackSummary convertStack(ItemStack stack, RegistryWrapper.WrapperLookup lookup) {
         if (stack == null || stack.isEmpty()) {
             return ItemStackSummary.empty();
         }
@@ -212,6 +217,7 @@ public final class ExternalAccessoriesCompat {
             }
         }
 
-        return new ItemStackSummary(itemId, count, customName, loreLines, glint, enchants);
+        String componentsSnbt = FabricTransferCompat.encodeComponentsSnbt(stack, lookup);
+        return new ItemStackSummary(itemId, count, customName, loreLines, glint, enchants, componentsSnbt);
     }
 }

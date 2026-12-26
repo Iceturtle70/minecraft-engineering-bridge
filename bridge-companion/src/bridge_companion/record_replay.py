@@ -1,4 +1,4 @@
-"""Record & Replay Engine for Minecraft Engineering Bridge 4.1.
+"""Record & Replay Engine for Minecraft Engineering Bridge 5.1.
 
 Enables reproducible capture and safe playback of automated test scenarios
 in authorized testbeds with non-determinism detection and repeatability scoring.
@@ -11,15 +11,13 @@ import logging
 import pathlib
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from bridge_companion.client import BridgeClient
 from bridge_companion.testing_models import (
     AssertionRequest,
     AssertionResult,
-    TemporalStateSnapshot,
-    TestFixtureCleanupRequest,
     TestFixtureSetupRequest,
 )
 
@@ -31,7 +29,7 @@ class RecordedAction:
     step_index: int
     offset_ms: int
     action_type: str  # INPUT, LOOK_AT, CLICK_GUI, MINE_BLOCK, PLACE_BLOCK, COMMAND, EQUIP
-    parameters: Dict[str, Any] = field(default_factory=dict)
+    parameters: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -41,12 +39,12 @@ class ScenarioRecording:
     timestamp: str
     minecraft_version: str
     world_name: str
-    fixture: Optional[Dict[str, Any]] = None
-    actions: List[RecordedAction] = field(default_factory=list)
-    recorded_events: List[Dict[str, Any]] = field(default_factory=list)
-    initial_snapshot: Optional[Dict[str, Any]] = None
-    final_snapshot: Optional[Dict[str, Any]] = None
-    assertions: List[Dict[str, Any]] = field(default_factory=list)
+    fixture: dict[str, Any] | None = None
+    actions: list[RecordedAction] = field(default_factory=list)
+    recorded_events: list[dict[str, Any]] = field(default_factory=list)
+    initial_snapshot: dict[str, Any] | None = None
+    final_snapshot: dict[str, Any] | None = None
+    assertions: list[dict[str, Any]] = field(default_factory=list)
     passed: bool = True
     duration_ms: float = 0.0
 
@@ -60,14 +58,14 @@ class ReplayReport:
     repeatability_score: float  # 0.0 to 1.0
     classification: str  # DETERMINISTIC, STOCHASTIC, FAILED_DIVERGENCE
     duration_ms: float
-    state_divergences: List[str] = field(default_factory=list)
-    assertion_results: List[AssertionResult] = field(default_factory=list)
+    state_divergences: list[str] = field(default_factory=list)
+    assertion_results: list[AssertionResult] = field(default_factory=list)
 
 
 class RecordReplayEngine:
     """Orchestrates test recording and deterministic replay in quarantined test environments."""
 
-    def __init__(self, client: BridgeClient, storage_dir: Optional[pathlib.Path] = None):
+    def __init__(self, client: BridgeClient, storage_dir: pathlib.Path | None = None):
         self.client = client
         self.storage_dir = storage_dir or pathlib.Path("./recordings")
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -75,9 +73,9 @@ class RecordReplayEngine:
     def record_scenario(
         self,
         name: str,
-        fixture: Optional[TestFixtureSetupRequest],
-        actions: List[RecordedAction],
-        assertions: Optional[List[AssertionRequest]] = None,
+        fixture: TestFixtureSetupRequest | None,
+        actions: list[RecordedAction],
+        assertions: list[AssertionRequest] | None = None,
         timeout_seconds: float = 15.0,
     ) -> ScenarioRecording:
         """Executes actions while capturing telemetry and snapshots into a ScenarioRecording."""
@@ -101,7 +99,7 @@ class RecordReplayEngine:
 
         # 3. Execute actions and capture timing
         start_action_time = time.perf_counter()
-        executed_actions: List[RecordedAction] = []
+        executed_actions: list[RecordedAction] = []
         for action in actions:
             # Check relative delay
             current_offset = int((time.perf_counter() - start_action_time) * 1000)
@@ -120,7 +118,7 @@ class RecordReplayEngine:
             logger.warning("Could not capture final snapshot: %s", e)
 
         # 5. Evaluate assertions
-        assertion_results: List[Dict[str, Any]] = []
+        assertion_results: list[dict[str, Any]] = []
         all_passed = True
         if assertions:
             for a in assertions:
@@ -146,7 +144,7 @@ class RecordReplayEngine:
         recording = ScenarioRecording(
             recording_id=recording_id,
             scenario_name=name,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             minecraft_version="1.21.1",
             world_name="Engineering_Autonomous_Test_World",
             fixture=fixture.model_dump() if fixture else None,
@@ -174,7 +172,7 @@ class RecordReplayEngine:
             return ReplayReport(
                 recording_id=recording_id,
                 scenario_name="UNKNOWN",
-                timestamp=datetime.now(timezone.utc).isoformat(),
+                timestamp=datetime.now(UTC).isoformat(),
                 success=False,
                 repeatability_score=0.0,
                 classification="FAILED_DIVERGENCE",
@@ -184,10 +182,16 @@ class RecordReplayEngine:
 
         start_time = time.perf_counter()
 
-        # Security check: verify we are in test world or mock adapter
+        # Security check: verify we are in an isolated test world
         status = self.client.get_status()
-        world_name = status.minecraft.world_name if status.minecraft else ""
-        if world_name not in {"Engineering_Autonomous_Test_World", "Benchmark_Test_World", "Flat_Stress_Testing"}:
+        mc = getattr(status, "minecraft", None)
+        mc_world = getattr(mc, "world_name", None) if mc is not None else None
+        world_name = mc_world if isinstance(mc_world, str) else getattr(status, "world_name", "")
+        if not isinstance(world_name, str) or world_name not in {
+            "Engineering_Autonomous_Test_World",
+            "Benchmark_Test_World",
+            "Flat_Stress_Testing",
+        }:
             raise RuntimeError(
                 f"Quarantine violation: Attempted to replay test in productive world '{world_name}'!"
             )
@@ -218,7 +222,7 @@ class RecordReplayEngine:
             pass
 
         # 4. Evaluate assertions
-        assertion_results: List[AssertionResult] = []
+        assertion_results: list[AssertionResult] = []
         all_passed = True
         for a_data in recording.assertions:
             comp_op = a_data.get("comparison_op") or a_data.get("operator", "EQUALS")
@@ -252,7 +256,7 @@ class RecordReplayEngine:
         duration_ms = (time.perf_counter() - start_time) * 1000.0
 
         # 5. Detect state divergences
-        divergences: List[str] = []
+        divergences: list[str] = []
         if strict_state_check and recording.final_snapshot and replay_snap:
             rec_player = recording.final_snapshot.get("player") or recording.final_snapshot.get("player_state") or {}
             rep_player = replay_snap.get("player") or replay_snap.get("player_state") or {}
@@ -276,10 +280,7 @@ class RecordReplayEngine:
                         )
 
         # Calculate repeatability score
-        if divergences:
-            repeatability = max(0.0, 1.0 - (len(divergences) * 0.2))
-        else:
-            repeatability = 1.0 if all_passed else 0.5
+        repeatability = max(0.0, 1.0 - len(divergences) * 0.2) if divergences else (1.0 if all_passed else 0.5)
 
         if repeatability >= 0.95 and all_passed:
             classification = "DETERMINISTIC"
@@ -291,7 +292,7 @@ class RecordReplayEngine:
         return ReplayReport(
             recording_id=recording_id,
             scenario_name=recording.scenario_name,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             success=all_passed and (repeatability >= 0.70),
             repeatability_score=round(repeatability, 2),
             classification=classification,
@@ -345,7 +346,7 @@ class RecordReplayEngine:
         path = self.storage_dir / f"{recording.recording_id}.json"
         path.write_text(json.dumps(asdict(recording), indent=2), encoding="utf-8")
 
-    def _load_recording(self, recording_id: str) -> Optional[ScenarioRecording]:
+    def _load_recording(self, recording_id: str) -> ScenarioRecording | None:
         # Try direct or glob
         path = self.storage_dir / f"{recording_id}.json"
         if not path.exists():
@@ -360,7 +361,7 @@ class RecordReplayEngine:
         except Exception:
             return None
 
-    def list_recordings(self) -> List[Dict[str, Any]]:
+    def list_recordings(self) -> list[dict[str, Any]]:
         recordings = []
         for f in self.storage_dir.glob("*.json"):
             try:

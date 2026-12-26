@@ -2,9 +2,12 @@ package net.engineeringbridge.server;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import net.engineeringbridge.gameplay.GameplayController;
 import net.engineeringbridge.gameplay.ItemStackSummary;
 import net.engineeringbridge.gameplay.Position3D;
 import net.engineeringbridge.gameplay.StatusEffectSummary;
+import net.engineeringbridge.world.WorldCheckpointSummary;
+import net.engineeringbridge.world.WorldRollbackResult;
 import net.engineeringbridge.world.perception.*;
 
 import java.io.IOException;
@@ -15,9 +18,11 @@ import java.util.*;
 
 public class PerceptionHandler implements HttpHandler {
     private final WorldPerceptionController controller;
+    private final GameplayController gameplayController;
 
     public PerceptionHandler(WorldPerceptionController controller) {
         this.controller = controller;
+        this.gameplayController = new GameplayController(controller.getAdapter());
     }
 
     @Override
@@ -72,9 +77,20 @@ public class PerceptionHandler implements HttpHandler {
                 case "/api/v1/world/observation/diff":
                     handleObservationDiff(exchange);
                     break;
+                case "/api/v1/world/checkpoint":
+                    handleCheckpointCreate(exchange);
+                    break;
+                case "/api/v1/world/rollback":
+                    handleCheckpointRollback(exchange);
+                    break;
+                case "/api/v1/world/checkpoints":
+                    handleCheckpointList(exchange);
+                    break;
                 default:
                     sendResponse(exchange, 404, "{\"status\":\"ERROR\",\"message\":\"Endpoint not found: " + path + "\"}");
             }
+        } catch (SecurityException se) {
+            sendResponse(exchange, 403, "{\"status\":\"FAILED\",\"success\":false,\"error\":\"" + escape(se.getMessage()) + "\"}");
         } catch (Exception e) {
             e.printStackTrace();
             sendResponse(exchange, 500, "{\"status\":\"ERROR\",\"message\":\"" + escape(e.getMessage()) + "\"}");
@@ -161,9 +177,13 @@ public class PerceptionHandler implements HttpHandler {
         int x = Integer.parseInt(query.getOrDefault("x", "0"));
         int y = Integer.parseInt(query.getOrDefault("y", "64"));
         int z = Integer.parseInt(query.getOrDefault("z", "0"));
+        String side = query.get("side");
+        boolean includeNbt = Boolean.parseBoolean(query.getOrDefault("include_nbt", "false"));
+        boolean compact = Boolean.parseBoolean(query.getOrDefault("compact", "false"));
+        boolean nonEmpty = Boolean.parseBoolean(query.getOrDefault("non_empty", compact ? "true" : "false"));
 
-        ContainerInspectionSummary res = controller.inspectContainer(x, y, z);
-        sendResponse(exchange, 200, serializeContainer(res));
+        ContainerInspectionSummary res = controller.inspectContainer(x, y, z, side, includeNbt);
+        sendResponse(exchange, 200, serializeContainer(res, nonEmpty, compact));
     }
 
     private void handleBlockEntityInspect(HttpExchange exchange) throws IOException {
@@ -171,9 +191,82 @@ public class PerceptionHandler implements HttpHandler {
         int x = Integer.parseInt(query.getOrDefault("x", "0"));
         int y = Integer.parseInt(query.getOrDefault("y", "64"));
         int z = Integer.parseInt(query.getOrDefault("z", "0"));
+        String side = query.get("side");
+        boolean compact = Boolean.parseBoolean(query.getOrDefault("compact", "false"));
+        boolean nonEmpty = Boolean.parseBoolean(query.getOrDefault("non_empty", compact ? "true" : "false"));
 
-        ContainerInspectionSummary res = controller.inspectBlockEntity(x, y, z);
-        sendResponse(exchange, 200, serializeContainer(res));
+        ContainerInspectionSummary res = controller.inspectBlockEntity(x, y, z, side);
+        sendResponse(exchange, 200, serializeContainer(res, nonEmpty, compact));
+    }
+
+    private void handleCheckpointCreate(HttpExchange exchange) throws IOException {
+        Map<String, Object> json = SimpleJsonParser.parseObject(readBody(exchange));
+        boolean allowMutations = SimpleJsonParser.getBoolean(json, "allow_mutations", false);
+        gameplayController.validateMutationPermission(allowMutations);
+
+        String cpId = SimpleJsonParser.getString(json, "checkpoint_id");
+        if (cpId == null || cpId.isBlank()) cpId = "cp_" + System.currentTimeMillis();
+        int minX = SimpleJsonParser.getInt(json, "min_x", SimpleJsonParser.getInt(json, "x1", 0));
+        int minY = SimpleJsonParser.getInt(json, "min_y", SimpleJsonParser.getInt(json, "y1", 64));
+        int minZ = SimpleJsonParser.getInt(json, "min_z", SimpleJsonParser.getInt(json, "z1", 0));
+        int maxX = SimpleJsonParser.getInt(json, "max_x", SimpleJsonParser.getInt(json, "x2", minX));
+        int maxY = SimpleJsonParser.getInt(json, "max_y", SimpleJsonParser.getInt(json, "y2", minY));
+        int maxZ = SimpleJsonParser.getInt(json, "max_z", SimpleJsonParser.getInt(json, "z2", minZ));
+        boolean includePlayer = SimpleJsonParser.getBoolean(json, "include_player", true);
+
+        WorldCheckpointSummary res = controller.createWorldCheckpoint(
+            cpId, minX, minY, minZ, maxX, maxY, maxZ, includePlayer
+        );
+        sendResponse(exchange, res.success() ? 200 : 400, serializeCheckpointSummary(res));
+    }
+
+    private void handleCheckpointRollback(HttpExchange exchange) throws IOException {
+        Map<String, Object> json = SimpleJsonParser.parseObject(readBody(exchange));
+        boolean allowMutations = SimpleJsonParser.getBoolean(json, "allow_mutations", false);
+        gameplayController.validateMutationPermission(allowMutations);
+
+        String cpId = SimpleJsonParser.getString(json, "checkpoint_id");
+        WorldRollbackResult res = controller.rollbackWorldCheckpoint(cpId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", res.success() ? "OK" : "FAILED");
+        out.put("success", res.success());
+        out.put("checkpoint_id", res.checkpointId());
+        out.put("restored_blocks", res.restoredBlocks());
+        out.put("restored_block_entities", res.restoredBlockEntities());
+        out.put("restored_player", res.restoredPlayer());
+        out.put("removed_entities", res.removedEntities());
+        out.put("duration_ms", res.durationMs());
+        if (res.error() != null) out.put("error", res.error());
+        sendResponse(exchange, res.success() ? 200 : 400, SimpleJsonParser.toJson(out));
+    }
+
+    private void handleCheckpointList(HttpExchange exchange) throws IOException {
+        List<WorldCheckpointSummary> list = controller.listWorldCheckpoints();
+        List<Map<String, Object>> items = new ArrayList<>(list.size());
+        for (WorldCheckpointSummary cp : list) {
+            items.add(SimpleJsonParser.parseObjectSafe(serializeCheckpointSummary(cp)));
+        }
+        sendResponse(exchange, 200, SimpleJsonParser.toJson(Map.of("count", items.size(), "checkpoints", items)));
+    }
+
+    private static String serializeCheckpointSummary(WorldCheckpointSummary res) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", res.success() ? "OK" : "FAILED");
+        out.put("success", res.success());
+        out.put("checkpoint_id", res.checkpointId());
+        if (res.minPos() != null) {
+            out.put("min_pos", Map.of("x", res.minPos().x(), "y", res.minPos().y(), "z", res.minPos().z()));
+        }
+        if (res.maxPos() != null) {
+            out.put("max_pos", Map.of("x", res.maxPos().x(), "y", res.maxPos().y(), "z", res.maxPos().z()));
+        }
+        out.put("block_count", res.blockCount());
+        out.put("block_entity_count", res.blockEntityCount());
+        out.put("includes_player", res.includesPlayer());
+        out.put("created_tick", res.createdTick());
+        out.put("timestamp_ms", res.timestampMs());
+        if (res.error() != null) out.put("error", res.error());
+        return SimpleJsonParser.toJson(out);
     }
 
     private void handleEntityScan(HttpExchange exchange) throws IOException {
@@ -397,34 +490,52 @@ public class PerceptionHandler implements HttpHandler {
     }
 
     public static String serializeContainer(ContainerInspectionSummary c) {
+        return serializeContainer(c, false, false);
+    }
+
+    public static String serializeContainer(ContainerInspectionSummary c, boolean nonEmpty, boolean compact) {
         if (c == null) return "null";
         StringBuilder sb = new StringBuilder();
         sb.append("{")
           .append("\"position\":").append(serializePosition(c.position())).append(",")
           .append("\"block_entity_type\":\"").append(escape(c.blockEntityType())).append("\",")
           .append("\"custom_name\":").append(c.customName() == null ? "null" : "\"" + escape(c.customName()) + "\"").append(",")
-          .append("\"size\":").append(c.size()).append(",")
-          .append("\"cook_time\":").append(c.cookTime()).append(",")
-          .append("\"cook_time_total\":").append(c.cookTimeTotal()).append(",")
-          .append("\"burn_time\":").append(c.burnTime()).append(",")
-          .append("\"fuel_time\":").append(c.fuelTime()).append(",")
-          .append("\"energy_stored\":").append(c.energyStored()).append(",")
-          .append("\"energy_max\":").append(c.energyMax()).append(",")
-          .append("\"slots\":[");
+          .append("\"size\":").append(c.size()).append(",");
+        if (!compact || c.cookTime() != null) sb.append("\"cook_time\":").append(c.cookTime()).append(",");
+        if (!compact || c.cookTimeTotal() != null) sb.append("\"cook_time_total\":").append(c.cookTimeTotal()).append(",");
+        if (!compact || c.burnTime() != null) sb.append("\"burn_time\":").append(c.burnTime()).append(",");
+        if (!compact || c.fuelTime() != null) sb.append("\"fuel_time\":").append(c.fuelTime()).append(",");
+        if (!compact || c.energyStored() != null) sb.append("\"energy_stored\":").append(c.energyStored()).append(",");
+        if (!compact || c.energyMax() != null) sb.append("\"energy_max\":").append(c.energyMax()).append(",");
+        sb.append("\"slots\":[");
 
+        int written = 0;
         for (int i = 0; i < c.slots().size(); i++) {
-            if (i > 0) sb.append(",");
             ContainerSlotSummary s = c.slots().get(i);
+            if (nonEmpty && (s.itemId() == null || "minecraft:air".equals(s.itemId()) || s.count() <= 0)) {
+                continue;
+            }
+            if (written > 0) sb.append(",");
             sb.append("{\"slot\":").append(s.slot())
               .append(",\"item_id\":\"").append(escape(s.itemId())).append("\"")
               .append(",\"count\":").append(s.count())
-              .append(",\"max_count\":").append(s.maxCount())
-              .append(",\"custom_name\":").append(s.customName() == null ? "null" : "\"" + escape(s.customName()) + "\"")
-              .append("}");
+              .append(",\"max_count\":").append(s.maxCount());
+            if (!compact || s.customName() != null) {
+                sb.append(",\"custom_name\":").append(s.customName() == null ? "null" : "\"" + escape(s.customName()) + "\"");
+            }
+            sb.append("}");
+            written++;
         }
         sb.append("],")
-          .append("\"metadata\":").append(serializeMetadata(c.metadata()))
-          .append("}");
+          .append("\"storage_source\":").append(c.storageSource() == null ? "null" : "\"" + escape(c.storageSource()) + "\"").append(",")
+          .append("\"storage_side\":").append(c.storageSide() == null ? "null" : "\"" + escape(c.storageSide()) + "\"");
+        if (!compact || c.nbtSnbt() != null) {
+            sb.append(",\"nbt_snbt\":").append(c.nbtSnbt() == null ? "null" : "\"" + escape(c.nbtSnbt()) + "\"");
+        }
+        if (!compact || c.nbtJson() != null) {
+            sb.append(",\"nbt\":").append(c.nbtJson() == null ? "null" : c.nbtJson());
+        }
+        sb.append(",\"metadata\":").append(serializeMetadata(c.metadata())).append("}");
         return sb.toString();
     }
 

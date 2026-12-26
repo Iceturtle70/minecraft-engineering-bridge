@@ -17,7 +17,16 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 
+import net.engineeringbridge.adapter.live.*;
+import net.engineeringbridge.studio.StudioPayloads;
 import net.engineeringbridge.compat.ExternalAccessoriesCompat;
+import net.engineeringbridge.compat.FabricTransferCompat;
+import net.engineeringbridge.compat.LiveMixinInspector;
+import net.engineeringbridge.telemetry.BridgeRuntimeHooks;
+import net.engineeringbridge.telemetry.LiveErrorRingBuffer;
+import net.engineeringbridge.world.WorldCheckpointSummary;
+import net.engineeringbridge.world.WorldRollbackResult;
+import net.engineeringbridge.mixin.HandledScreenAccessor;
 import net.engineeringbridge.gameplay.*;
 import net.engineeringbridge.world.perception.*;
 import net.engineeringbridge.diagnostics.*;
@@ -30,6 +39,14 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.client.gui.ParentElement;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.gui.screen.narration.Narration;
+import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
+import net.minecraft.client.gui.screen.narration.NarrationPart;
+import net.minecraft.client.gui.tooltip.Tooltip;
+import net.minecraft.command.ReturnValueConsumer;
+import net.minecraft.component.ComponentChanges;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.Monster;
@@ -40,6 +57,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.state.property.Property;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.LightType;
@@ -58,11 +76,16 @@ import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.screen.slot.Slot;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.server.command.CommandOutput;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.text.OrderedText;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
@@ -86,17 +109,32 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 public class LiveMinecraftAdapter implements MinecraftAdapter {
     private static final Logger LOGGER = Logger.getLogger("LiveMinecraftAdapter");
+    private final LiveCommandDriver commandDriver = new LiveCommandDriver();
+    private final LiveGuiDriver guiDriver = new LiveGuiDriver();
+    private final LiveScreenshotDriver screenshotDriver = new LiveScreenshotDriver(guiDriver);
+    private final LiveWorldCheckpointDriver checkpointDriver = new LiveWorldCheckpointDriver();
+    private final LiveShaderDriver shaderDriver = new LiveShaderDriver();
+    private final LivePackDriver packDriver = new LivePackDriver();
 
     @Override
     public boolean isLive() {
@@ -123,6 +161,22 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) return null;
         if (client.getServer() != null) {
+            try {
+                java.nio.file.Path rootPath = client.getServer()
+                    .getSavePath(net.minecraft.util.WorldSavePath.ROOT)
+                    .toAbsolutePath()
+                    .normalize();
+                try {
+                    rootPath = rootPath.toRealPath();
+                } catch (Exception ignored) {}
+                java.nio.file.Path folder = rootPath.getFileName();
+                if (folder != null) {
+                    String folderName = folder.toString();
+                    if (!folderName.isBlank() && !".".equals(folderName)) {
+                        return folderName;
+                    }
+                }
+            } catch (Exception ignored) {}
             return client.getServer().getSaveProperties().getLevelName();
         }
         if (client.getCurrentServerEntry() != null) {
@@ -289,19 +343,7 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public List<String> getAvailableShaderPacks() {
-        List<String> list = new ArrayList<>();
-        try {
-            Path dir = FabricLoader.getInstance().getGameDir().resolve("shaderpacks");
-            if (Files.isDirectory(dir)) {
-                try (var s = Files.list(dir)) {
-                    list = s.map(p -> p.getFileName().toString())
-                            .filter(n -> n.endsWith(".zip") || n.endsWith(".toml"))
-                            .sorted()
-                            .toList();
-                }
-            }
-        } catch (Exception ignored) {}
-        return list;
+        return shaderDriver.scanAvailablePacks();
     }
 
     @Override
@@ -579,18 +621,19 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             }
         } catch (Exception ignored) {}
 
+        RegistryWrapper.WrapperLookup lookup = client.world.getRegistryManager();
         Map<String, ItemStackSummary> armorMap = new HashMap<>();
         try {
-            armorMap.put("head", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(3)));
-            armorMap.put("chest", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(2)));
-            armorMap.put("legs", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(1)));
-            armorMap.put("feet", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(0)));
+            armorMap.put("head", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(3), lookup));
+            armorMap.put("chest", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(2), lookup));
+            armorMap.put("legs", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(1), lookup));
+            armorMap.put("feet", ExternalAccessoriesCompat.convertStack(player.getInventory().getArmorStack(0), lookup));
         } catch (Exception ignored) {}
 
         List<ItemStackSummary> mainInv = new ArrayList<>();
         try {
             for (int i = 0; i < player.getInventory().main.size(); i++) {
-                mainInv.add(ExternalAccessoriesCompat.convertStack(player.getInventory().main.get(i)));
+                mainInv.add(ExternalAccessoriesCompat.convertStack(player.getInventory().main.get(i), lookup));
             }
         } catch (Exception ignored) {}
 
@@ -598,8 +641,8 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
 
         InventorySummary inv = new InventorySummary(
             player.getInventory().selectedSlot,
-            ExternalAccessoriesCompat.convertStack(player.getMainHandStack()),
-            ExternalAccessoriesCompat.convertStack(player.getOffHandStack()),
+            ExternalAccessoriesCompat.convertStack(player.getMainHandStack(), lookup),
+            ExternalAccessoriesCompat.convertStack(player.getOffHandStack(), lookup),
             armorMap,
             mainInv,
             accessories
@@ -687,23 +730,142 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
         return GameplayActionResult.ok("INPUT", "Applied input for " + durationMs + "ms");
     }
 
+    private static <T> T runOnClientSync(MinecraftClient client, Supplier<T> task, long timeoutSeconds) throws Exception {
+        return LiveThreadExecutor.runOnClientSync(client, task, timeoutSeconds);
+    }
+
+    private static <T> T runOnServerSync(IntegratedServer server, Supplier<T> task, long timeoutSeconds) throws Exception {
+        return LiveThreadExecutor.runOnServerSync(server, task, timeoutSeconds);
+    }
+
+    private static <T> T withSneakOverride(MinecraftClient client, boolean sneak, Supplier<T> action) {
+        if (!sneak || client.player == null) {
+            return action.get();
+        }
+        ClientPlayerEntity player = client.player;
+        boolean prevInputSneaking = player.input != null && player.input.sneaking;
+        boolean prevEntitySneaking = player.isSneaking();
+        boolean sentPressPacket = false;
+
+        if (!prevInputSneaking) {
+            if (player.input != null) {
+                player.input.sneaking = true;
+            }
+            player.setSneaking(true);
+            if (player.networkHandler != null) {
+                player.networkHandler.sendPacket(
+                    new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.PRESS_SHIFT_KEY)
+                );
+                sentPressPacket = true;
+            }
+        }
+        try {
+            return action.get();
+        } finally {
+            if (sentPressPacket && player.networkHandler != null) {
+                player.networkHandler.sendPacket(
+                    new ClientCommandC2SPacket(player, ClientCommandC2SPacket.Mode.RELEASE_SHIFT_KEY)
+                );
+            }
+            if (player.input != null) {
+                player.input.sneaking = prevInputSneaking;
+            }
+            player.setSneaking(prevEntitySneaking);
+        }
+    }
+
     @Override
     public GameplayActionResult performPlayerAction(String action, String hand, int durationMs) {
+        return performPlayerAction(action, hand, durationMs, false);
+    }
+
+    @Override
+    public GameplayActionResult performPlayerAction(String action, String hand, int durationMs, boolean sneak) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) {
             return GameplayActionResult.failed("ACTION", "Player not in game");
         }
-        String act = (action != null) ? action.toUpperCase() : "USE";
+        String act = (action != null) ? action.toUpperCase(Locale.ROOT) : "USE";
         Hand h = "OFF_HAND".equalsIgnoreCase(hand) ? Hand.OFF_HAND : Hand.MAIN_HAND;
+
+        if ("USE".equals(act)) {
+            if (client.interactionManager == null || client.world == null) {
+                return GameplayActionResult.failed("USE", "Interaction manager or world not available");
+            }
+            try {
+                return runOnClientSync(client, () -> withSneakOverride(client, sneak, () -> {
+                    ClientPlayerEntity player = client.player;
+                    if (player == null || client.interactionManager == null || client.world == null) {
+                        return GameplayActionResult.failed("USE", "Player not in game");
+                    }
+                    ActionResult result = ActionResult.PASS;
+                    String targetKind = "MISS";
+
+                    if (client.crosshairTarget != null) {
+                        if (client.crosshairTarget.getType() == HitResult.Type.ENTITY) {
+                            targetKind = "ENTITY";
+                            EntityHitResult ehr = (EntityHitResult) client.crosshairTarget;
+                            Entity targetEnt = ehr.getEntity();
+                            if (!client.world.getWorldBorder().contains(targetEnt.getBlockPos())) {
+                                return GameplayActionResult.ok("USE", "Target entity outside world border", Map.of("action_result", "PASS", "sneak", sneak));
+                            }
+                            result = client.interactionManager.interactEntityAtLocation(player, targetEnt, ehr, h);
+                            if (!result.isAccepted()) {
+                                result = client.interactionManager.interactEntity(player, targetEnt, h);
+                            }
+                            if (result.isAccepted()) {
+                                if (result.shouldSwingHand()) {
+                                    player.swingHand(h);
+                                }
+                                return GameplayActionResult.ok(
+                                    "USE",
+                                    "Interacted with entity on " + h.name() + " (" + result.name() + ")",
+                                    Map.of("action_result", result.name(), "sneak", sneak, "target", targetKind)
+                                );
+                            }
+                        } else if (client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
+                            targetKind = "BLOCK";
+                            BlockHitResult bhr = (BlockHitResult) client.crosshairTarget;
+                            result = client.interactionManager.interactBlock(player, h, bhr);
+                            if (result.isAccepted()) {
+                                if (result.shouldSwingHand()) {
+                                    player.swingHand(h);
+                                }
+                                return GameplayActionResult.ok(
+                                    "USE",
+                                    "Interacted with block on " + h.name() + " (" + result.name() + ")",
+                                    Map.of("action_result", result.name(), "sneak", sneak, "target", targetKind)
+                                );
+                            }
+                            if (result == ActionResult.FAIL) {
+                                return GameplayActionResult.ok(
+                                    "USE",
+                                    "Block interaction returned FAIL on " + h.name(),
+                                    Map.of("action_result", result.name(), "sneak", sneak, "target", targetKind)
+                                );
+                            }
+                        }
+                    }
+
+                    result = client.interactionManager.interactItem(player, h);
+                    if (result.shouldSwingHand()) {
+                        player.swingHand(h);
+                    }
+                    return GameplayActionResult.ok(
+                        "USE",
+                        "Executed USE (" + targetKind + ") on " + h.name() + " -> " + result.name(),
+                        Map.of("action_result", result.name(), "sneak", sneak, "target", targetKind)
+                    );
+                }), 5);
+            } catch (Exception e) {
+                LOGGER.warning("[Gameplay] USE action failed: " + e.getMessage());
+                return GameplayActionResult.failed("USE", "USE action failed: " + e.getMessage());
+            }
+        }
 
         client.execute(() -> {
             try {
                 switch (act) {
-                    case "USE":
-                        if (client.interactionManager != null && client.player != null) {
-                            client.interactionManager.interactItem(client.player, h);
-                        }
-                        break;
                     case "ATTACK":
                         if (client.options != null) {
                             client.options.attackKey.setPressed(true);
@@ -784,52 +946,87 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public GameplayActionResult giveItem(String itemId, int count, String customName) {
-        return giveItem(itemId, count, customName, Collections.emptyList(), Collections.emptyMap());
+        return giveItem(itemId, count, customName, Collections.emptyList(), Collections.emptyMap(), null);
     }
 
     @Override
     public GameplayActionResult giveItem(String itemId, int count, String customName, List<String> lore, Map<String, String> customData) {
+        return giveItem(itemId, count, customName, lore, customData, null);
+    }
+
+    @Override
+    public GameplayActionResult giveItem(String itemId, int count, String customName, List<String> lore, Map<String, String> customData, String componentsSnbt) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null) {
             return GameplayActionResult.failed("GIVE", "Player not in game");
         }
+        if (itemId == null || itemId.isBlank()) {
+            return GameplayActionResult.failed("GIVE", "Item ID cannot be empty");
+        }
         int cnt = Math.max(1, count);
         String cleanId = itemId.startsWith("minecraft:") || itemId.contains(":") ? itemId : "minecraft:" + itemId;
+        Identifier parsedId = Identifier.tryParse(cleanId);
+        if (parsedId == null || !Registries.ITEM.containsId(parsedId)) {
+            return GameplayActionResult.failed("GIVE", "Unknown item ID: " + cleanId);
+        }
+        Item item = Registries.ITEM.get(parsedId);
+        if (item == Items.AIR) {
+            return GameplayActionResult.failed("GIVE", "Cannot give minecraft:air");
+        }
 
         IntegratedServer server = client.getServer();
         if (server != null) {
-            server.execute(() -> {
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(client.player.getUuid());
-                if (player != null) {
-                    Item item = Registries.ITEM.get(Identifier.of(cleanId));
-                    if (item != null && item != Items.AIR) {
-                        ItemStack stack = new ItemStack(item, cnt);
-                        if (customName != null && !customName.isBlank()) {
-                            stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal(customName));
-                        }
-                        if (lore != null && !lore.isEmpty()) {
-                            List<Text> lines = new ArrayList<>();
-                            for (String l : lore) {
-                                lines.add(Text.literal(l));
-                            }
-                            stack.set(DataComponentTypes.LORE, new LoreComponent(lines));
-                        }
-                        if (customData != null && !customData.isEmpty()) {
-                            NbtCompound tag = new NbtCompound();
-                            for (Map.Entry<String, String> entry : customData.entrySet()) {
-                                tag.putString(entry.getKey(), entry.getValue());
-                            }
-                            stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(tag));
-                        }
-                        player.getInventory().insertStack(stack);
+            try {
+                return runOnServerSync(server, () -> {
+                    ServerPlayerEntity player = server.getPlayerManager().getPlayer(client.player.getUuid());
+                    if (player == null) {
+                        return GameplayActionResult.failed("GIVE", "Server player not found");
                     }
-                }
-            });
-            return GameplayActionResult.ok("GIVE", "Directly gave item " + cleanId + " x" + cnt + " via IntegratedServer");
+                    ItemStack stack = new ItemStack(item, cnt);
+                    if (componentsSnbt != null && !componentsSnbt.isBlank()) {
+                        try {
+                            ComponentChanges changes = FabricTransferCompat.parseComponentChanges(
+                                cleanId,
+                                componentsSnbt,
+                                server.getRegistryManager()
+                            );
+                            if (changes != null && !changes.isEmpty()) {
+                                stack.applyChanges(changes);
+                            }
+                        } catch (IllegalArgumentException ex) {
+                            return GameplayActionResult.failed("GIVE", ex.getMessage());
+                        }
+                    }
+                    if (customName != null && !customName.isBlank()) {
+                        stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal(customName));
+                    }
+                    if (lore != null && !lore.isEmpty()) {
+                        List<Text> lines = new ArrayList<>();
+                        for (String l : lore) {
+                            lines.add(Text.literal(l));
+                        }
+                        stack.set(DataComponentTypes.LORE, new LoreComponent(lines));
+                    }
+                    if (customData != null && !customData.isEmpty()) {
+                        NbtCompound tag = new NbtCompound();
+                        for (Map.Entry<String, String> entry : customData.entrySet()) {
+                            tag.putString(entry.getKey(), entry.getValue());
+                        }
+                        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(tag));
+                    }
+                    player.getInventory().insertStack(stack);
+                    if (player.currentScreenHandler != null) {
+                        player.currentScreenHandler.sendContentUpdates();
+                    }
+                    return GameplayActionResult.ok("GIVE", "Directly gave item " + cleanId + " x" + cnt + " via IntegratedServer");
+                }, 5);
+            } catch (Exception e) {
+                return GameplayActionResult.failed("GIVE", "Failed to give item: " + e.getMessage());
+            }
         }
 
         // Fallback for non-integrated environments
-        String cmd = "give @p " + cleanId + " " + cnt;
+        String cmd = "give @p " + cleanId + (componentsSnbt != null && componentsSnbt.trim().startsWith("[") ? componentsSnbt.trim() : "") + " " + cnt;
         client.execute(() -> {
             if (client.player != null && client.player.networkHandler != null) {
                 client.player.networkHandler.sendCommand(cmd);
@@ -882,52 +1079,29 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public GameplayActionResult executeCommand(String command) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.player == null) {
-            return GameplayActionResult.failed("COMMAND", "Player not in game");
-        }
-        String clean = command.startsWith("/") ? command.substring(1) : command;
-        client.execute(() -> {
-            if (client.player != null && client.player.networkHandler != null) {
-                client.player.networkHandler.sendCommand(clean);
-            }
-        });
-        return GameplayActionResult.ok("COMMAND", "Executed command: /" + clean);
+        return commandDriver.executeCommand(command);
+    }
+
+    @Override
+    public CommandBatchResult executeCommandBatch(List<String> commands, boolean stopOnError, boolean includeFeedback) {
+        return commandDriver.executeCommandBatch(commands, stopOnError, includeFeedback);
     }
 
     @Override
     public ScreenshotSummary captureScreenshot(String filenamePrefix) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null) {
-            return ScreenshotSummary.failed("MinecraftClient instance not available.");
-        }
-        String pfx = (filenamePrefix != null && !filenamePrefix.isBlank()) ? filenamePrefix : "bridge_screenshot";
-        String filename = pfx + "_" + System.currentTimeMillis() + ".png";
+        return screenshotDriver.captureScreenshot(filenamePrefix, "full", 24, false, false, false);
+    }
 
-        CompletableFuture<ScreenshotSummary> future = new CompletableFuture<>();
-        client.execute(() -> {
-            try {
-                Framebuffer fb = client.getFramebuffer();
-                NativeImage img = ScreenshotRecorder.takeScreenshot(fb);
-                Path dir = FabricLoader.getInstance().getGameDir().resolve("screenshots");
-                Files.createDirectories(dir);
-                Path target = dir.resolve(filename);
-                img.writeTo(target);
-                int w = img.getWidth();
-                int h = img.getHeight();
-                img.close();
-                future.complete(ScreenshotSummary.ok(filename, target.toAbsolutePath().toString(), w, h));
-            } catch (Exception e) {
-                LOGGER.warning("[Gameplay] Failed to capture screenshot: " + e.getMessage());
-                future.complete(ScreenshotSummary.failed(e.getMessage()));
-            }
-        });
-
-        try {
-            return future.get(5, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            return ScreenshotSummary.failed("Screenshot capture timed out: " + e.getMessage());
-        }
+    @Override
+    public ScreenshotSummary captureScreenshot(
+        String filenamePrefix,
+        String crop,
+        int cropMargin,
+        boolean annotate,
+        boolean annotateEmptySlots,
+        boolean grid
+    ) {
+        return screenshotDriver.captureScreenshot(filenamePrefix, crop, cropMargin, annotate, annotateEmptySlots, grid);
     }
 
     @Override
@@ -951,135 +1125,101 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
         return GameplayActionResult.ok("EMERGENCY_STOP", "All inputs and keys released.");
     }
 
-    // --- GUI & Mod Screen Control API Implementation ---
-
     @Override
     public GuiStateSummary getGuiState() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.currentScreen == null) {
-            return GuiStateSummary.none();
-        }
-
-        Screen screen = client.currentScreen;
-        String screenClass = screen.getClass().getSimpleName();
-        String title = screen.getTitle() != null ? screen.getTitle().getString() : "";
-
-        List<GuiSlotSummary> slotList = new ArrayList<>();
-        if (client.player != null && client.player.currentScreenHandler != null) {
-            for (Slot s : client.player.currentScreenHandler.slots) {
-                slotList.add(new GuiSlotSummary(s.id, s.x, s.y, ExternalAccessoriesCompat.convertStack(s.getStack())));
-            }
-        }
-
-        List<GuiWidgetSummary> widgetList = new ArrayList<>();
-        int wIdx = 0;
-        for (Element elem : screen.children()) {
-            if (elem instanceof ClickableWidget cw) {
-                widgetList.add(new GuiWidgetSummary(
-                    wIdx++,
-                    cw.getClass().getSimpleName(),
-                    cw.getMessage().getString(),
-                    cw.getX(),
-                    cw.getY(),
-                    cw.getWidth(),
-                    cw.getHeight(),
-                    cw.active,
-                    cw.visible
-                ));
-            }
-        }
-
-        return new GuiStateSummary(true, screenClass, title, slotList.size(), slotList, widgetList);
+        return guiDriver.getGuiState();
     }
 
     @Override
     public GameplayActionResult openInventoryScreen() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.player == null) {
-            return GameplayActionResult.failed("GUI_OPEN", "Player not in game");
-        }
-        client.execute(() -> client.setScreen(new InventoryScreen(client.player)));
-        return GameplayActionResult.ok("GUI_OPEN", "Opened InventoryScreen.");
+        return guiDriver.openInventoryScreen();
     }
 
     @Override
     public GameplayActionResult closeActiveScreen() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null) {
-            return GameplayActionResult.failed("GUI_CLOSE", "MinecraftClient not available");
-        }
-        client.execute(() -> {
-            if (client.player != null) {
-                client.player.closeHandledScreen();
-            }
-            client.setScreen(null);
-        });
-        return GameplayActionResult.ok("GUI_CLOSE", "Closed active screen.");
+        return guiDriver.closeActiveScreen();
     }
 
     @Override
     public GameplayActionResult clickGuiSlot(int slotId, int button, String actionType) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.player == null || client.interactionManager == null) {
-            return GameplayActionResult.failed("GUI_SLOT", "Client or player not ready");
-        }
-        SlotActionType act;
-        try {
-            act = SlotActionType.valueOf(actionType != null ? actionType.toUpperCase() : "PICKUP");
-        } catch (IllegalArgumentException e) {
-            act = SlotActionType.PICKUP;
-        }
-        final SlotActionType finalAct = act;
-        client.execute(() -> {
-            if (client.player.currentScreenHandler != null) {
-                int syncId = client.player.currentScreenHandler.syncId;
-                client.interactionManager.clickSlot(syncId, slotId, button, finalAct, client.player);
-            }
-        });
-        return GameplayActionResult.ok("GUI_SLOT", "Executed slot click slot=" + slotId + " button=" + button + " action=" + act);
+        return guiDriver.clickGuiSlot(slotId, button, actionType);
     }
 
     @Override
     public GameplayActionResult clickGuiButton(int widgetIndex, String widgetLabel) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.currentScreen == null) {
-            return GameplayActionResult.failed("GUI_BUTTON", "No active GUI screen open");
-        }
-        client.execute(() -> {
-            if (client.currentScreen != null) {
-                int idx = 0;
-                for (Element elem : client.currentScreen.children()) {
-                    if (elem instanceof ClickableWidget cw) {
-                        if (idx == widgetIndex || (widgetLabel != null && cw.getMessage().getString().equalsIgnoreCase(widgetLabel))) {
-                            cw.playDownSound(client.getSoundManager());
-                            cw.onClick(cw.getX() + cw.getWidth() / 2.0, cw.getY() + cw.getHeight() / 2.0);
-                            break;
-                        }
-                        idx++;
-                    }
-                }
-            }
-        });
-        return GameplayActionResult.ok("GUI_BUTTON", "Clicked widget index=" + widgetIndex + " label=" + widgetLabel);
+        return guiDriver.clickGuiButton(widgetIndex, widgetLabel);
     }
 
     @Override
     public GameplayActionResult writeGuiText(String text) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.currentScreen == null) {
-            return GameplayActionResult.failed("GUI_TEXT", "No active GUI screen open");
-        }
-        client.execute(() -> {
-            if (client.currentScreen != null && text != null) {
-                for (Element elem : client.currentScreen.children()) {
-                    if (elem instanceof TextFieldWidget tf && tf.isFocused()) {
-                        tf.write(text);
-                        break;
-                    }
-                }
-            }
-        });
-        return GameplayActionResult.ok("GUI_TEXT", "Entered text into active GUI: " + text);
+        return guiDriver.writeGuiText(text);
+    }
+
+    @Override
+    public GameplayActionResult guiMouseInteract(
+        double x,
+        double y,
+        int button,
+        String action,
+        double scrollDelta,
+        double horizontalDelta,
+        boolean shift,
+        boolean ctrl
+    ) {
+        return guiDriver.guiMouseInteract(x, y, button, action, scrollDelta, horizontalDelta, shift, ctrl);
+    }
+
+    @Override
+    public GuiActResult guiAct(
+        String selector,
+        int button,
+        String action,
+        double scrollDelta,
+        double horizontalDelta,
+        boolean shift,
+        boolean ctrl,
+        int waitTicks
+    ) {
+        return guiDriver.guiAct(selector, button, action, scrollDelta, horizontalDelta, shift, ctrl, waitTicks);
+    }
+
+    @Override
+    public WorldCheckpointSummary createWorldCheckpoint(
+        String checkpointId,
+        int minX,
+        int minY,
+        int minZ,
+        int maxX,
+        int maxY,
+        int maxZ,
+        boolean includePlayer
+    ) {
+        return checkpointDriver.createCheckpoint(checkpointId, minX, minY, minZ, maxX, maxY, maxZ, includePlayer);
+    }
+
+    @Override
+    public WorldRollbackResult rollbackWorldCheckpoint(String checkpointId) {
+        return checkpointDriver.rollbackCheckpoint(checkpointId);
+    }
+
+    @Override
+    public List<WorldCheckpointSummary> listWorldCheckpoints() {
+        return checkpointDriver.listCheckpoints();
+    }
+
+    @Override
+    public TickControlResult controlTicks(String action, int ticks, float rate, boolean wait) {
+        return checkpointDriver.controlTicks(action, ticks, rate, wait);
+    }
+
+    @Override
+    public MixinInspectionPayloads.MixinInspectionResponse inspectMixins(String targetClass, String modIdFilter) {
+        return LiveMixinInspector.inspect(targetClass, modIdFilter);
+    }
+
+    @Override
+    public List<LiveErrorRingBuffer.CapturedError> queryLiveErrors(long sinceId, int limit) {
+        return BridgeRuntimeHooks.getErrorBuffer().query(sinceId, limit);
     }
 
     @Override
@@ -1154,6 +1294,51 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, bhr);
         });
         return GameplayActionResult.ok("PLACE", "Placed held block at (" + x + ", " + y + ", " + z + ") face=" + dir.getName());
+    }
+
+    @Override
+    public GameplayActionResult interactBlock(int x, int y, int z, String face, String hand, boolean sneak, boolean insideBlock) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.player == null || client.interactionManager == null) {
+            return GameplayActionResult.failed("INTERACT_BLOCK", "Interaction manager not available");
+        }
+        Direction dir = Direction.byName(face != null ? face.trim().toLowerCase(Locale.ROOT) : "up");
+        if (dir == null) {
+            dir = Direction.UP;
+        }
+        final Direction finalDir = dir;
+        final Hand h = "OFF_HAND".equalsIgnoreCase(hand) ? Hand.OFF_HAND : Hand.MAIN_HAND;
+
+        try {
+            return runOnClientSync(client, () -> withSneakOverride(client, sneak, () -> {
+                if (client.player == null || client.interactionManager == null) {
+                    return GameplayActionResult.failed("INTERACT_BLOCK", "Player or interaction manager not available");
+                }
+                BlockPos pos = new BlockPos(x, y, z);
+                Vec3d hitPos = Vec3d.ofCenter(pos).add(
+                    finalDir.getOffsetX() * 0.5,
+                    finalDir.getOffsetY() * 0.5,
+                    finalDir.getOffsetZ() * 0.5
+                );
+                BlockHitResult bhr = new BlockHitResult(hitPos, finalDir, pos, insideBlock);
+                ActionResult res = client.interactionManager.interactBlock(client.player, h, bhr);
+                if (res.shouldSwingHand()) {
+                    client.player.swingHand(h);
+                }
+                return GameplayActionResult.ok(
+                    "INTERACT_BLOCK",
+                    "Interacted with block at (" + x + ", " + y + ", " + z + ") face=" + finalDir.getName() + " hand=" + h.name() + " sneak=" + sneak + " -> " + res.name(),
+                    Map.of(
+                        "action_result", res.name(),
+                        "sneak", sneak,
+                        "hand", h.name(),
+                        "face", finalDir.getName()
+                    )
+                );
+            }), 5);
+        } catch (Exception e) {
+            return GameplayActionResult.failed("INTERACT_BLOCK", "Block interaction failed: " + e.getMessage());
+        }
     }
 
     @Override
@@ -1389,10 +1574,9 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
         }
         Block block = state.getBlock();
         Identifier blockId = Registries.BLOCK.getId(block);
-        Map<String, String> properties = new HashMap<>();
+        Map<String, String> properties = new LinkedHashMap<>();
         for (Property<?> prop : state.getProperties()) {
-            Comparable<?> val = state.get(prop);
-            properties.put(prop.getName(), val != null ? val.toString() : "");
+            properties.put(prop.getName(), formatPropertyValue(state, prop));
         }
 
         boolean solid = state.isOpaque();
@@ -1462,6 +1646,11 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             new ChunkLocationSummary(chunkX, chunkZ, true),
             PerceptionMetadata.verified(getDimension(), "CLIENT_LOCAL")
         );
+    }
+
+    private static <T extends Comparable<T>> String formatPropertyValue(BlockState state, Property<T> prop) {
+        T val = state.get(prop);
+        return val != null ? prop.name(val) : "";
     }
 
     @Override
@@ -1620,6 +1809,32 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
 
     @Override
     public ContainerInspectionSummary inspectContainer(int x, int y, int z) {
+        return inspectContainer(x, y, z, null, false);
+    }
+
+    @Override
+    public ContainerInspectionSummary inspectContainer(int x, int y, int z, String side, boolean includeNbt) {
+        return inspectContainerOrBlockEntity(x, y, z, side, includeNbt, false);
+    }
+
+    @Override
+    public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z) {
+        return inspectBlockEntity(x, y, z, null);
+    }
+
+    @Override
+    public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z, String side) {
+        return inspectContainerOrBlockEntity(x, y, z, side, true, true);
+    }
+
+    private ContainerInspectionSummary inspectContainerOrBlockEntity(
+        int x,
+        int y,
+        int z,
+        String side,
+        boolean includeNbt,
+        boolean blockEntityMode
+    ) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.world == null) {
             return ContainerInspectionSummary.notLoaded(new Position3D(x, y, z), "unknown");
@@ -1630,92 +1845,96 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             return ContainerInspectionSummary.notLoaded(new Position3D(x, y, z), getDimension());
         }
 
-        BlockPos pos = new BlockPos(x, y, z);
-        Inventory inv = null;
-        BlockEntity be = client.world.getBlockEntity(pos);
-        String beType = (be != null) ? Registries.BLOCK_ENTITY_TYPE.getId(be.getType()).toString() : null;
-
-        IntegratedServer server = client.getServer();
-        BlockEntity serverBe = null;
-        if (server != null) {
-            ServerWorld sw = server.getWorld(client.world.getRegistryKey());
-            if (sw != null) {
-                serverBe = sw.getBlockEntity(pos);
-                if (serverBe instanceof Inventory sinv) {
-                    inv = sinv;
-                }
-            }
-        }
-
-        if (inv == null && be instanceof Inventory cinv) {
-            inv = cinv;
-        }
-
-        BlockState state = client.world.getBlockState(pos);
-        if (state.getBlock() instanceof ChestBlock chestBlock) {
-            try {
-                if (server != null) {
-                    ServerWorld sw = server.getWorld(client.world.getRegistryKey());
-                    if (sw != null) {
-                        Inventory doubleInv = ChestBlock.getInventory(chestBlock, state, sw, pos, true);
-                        if (doubleInv != null) inv = doubleInv;
-                    }
-                } else {
-                    Inventory doubleInv = ChestBlock.getInventory(chestBlock, state, client.world, pos, true);
-                    if (doubleInv != null) inv = doubleInv;
-                }
-            } catch (Throwable ignored) {}
-        }
-
-        if (inv == null) {
-            if (client.player != null && client.player.currentScreenHandler != null && client.player.currentScreenHandler.syncId != 0) {
-                List<ContainerSlotSummary> slots = new ArrayList<>();
-                for (int i = 0; i < client.player.currentScreenHandler.slots.size(); i++) {
-                    Slot s = client.player.currentScreenHandler.getSlot(i);
-                    if (s != null && s.hasStack()) {
-                        ItemStack stack = s.getStack();
-                        slots.add(new ContainerSlotSummary(
-                            i,
-                            Registries.ITEM.getId(stack.getItem()).toString(),
-                            stack.getCount(),
-                            stack.getMaxCount(),
-                            stack.getName().getString(),
-                            List.of(),
-                            Map.of()
-                        ));
-                    }
-                }
-                return new ContainerInspectionSummary(
+        Direction requestedSide = null;
+        if (side != null && !side.isBlank() && !"null".equalsIgnoreCase(side.trim())) {
+            requestedSide = Direction.byName(side.trim().toLowerCase(Locale.ROOT));
+            if (requestedSide == null) {
+                return ContainerInspectionSummary.notAccessible(
                     new Position3D(x, y, z),
-                    beType != null ? beType : "open_screen_container",
-                    "Active Screen Container",
-                    slots.size(),
-                    slots,
-                    null, null, null, null, null, null, List.of(),
-                    PerceptionMetadata.verified(getDimension(), "CLIENT_SCREEN_SYNC")
+                    getDimension(),
+                    "Invalid side parameter '" + side + "'. Expected one of: north, south, east, west, up, down."
                 );
             }
-            return ContainerInspectionSummary.notAccessible(
-                new Position3D(x, y, z), getDimension(),
-                "Container contents not synchronized to client. Open container or run with server authority."
-            );
         }
 
-        List<ContainerSlotSummary> slots = new ArrayList<>();
-        for (int i = 0; i < inv.size(); i++) {
-            ItemStack stack = inv.getStack(i);
-            if (stack != null && !stack.isEmpty()) {
-                slots.add(new ContainerSlotSummary(
-                    i,
-                    Registries.ITEM.getId(stack.getItem()).toString(),
-                    stack.getCount(),
-                    stack.getMaxCount(),
-                    stack.getName().getString(),
-                    List.of(),
-                    Map.of()
-                ));
-            } else {
-                slots.add(ContainerSlotSummary.empty(i));
+        BlockPos pos = new BlockPos(x, y, z);
+        IntegratedServer server = client.getServer();
+        final Direction finalRequestedSide = requestedSide;
+        final String dimension = getDimension();
+
+        if (server != null) {
+            try {
+                return runOnServerSync(server, () -> {
+                    ServerWorld sw = server.getWorld(client.world.getRegistryKey());
+                    if (sw == null) {
+                        return ContainerInspectionSummary.notLoaded(new Position3D(x, y, z), dimension);
+                    }
+                    return performWorldContainerInspection(
+                        client,
+                        sw,
+                        pos,
+                        x,
+                        y,
+                        z,
+                        finalRequestedSide,
+                        includeNbt,
+                        blockEntityMode,
+                        dimension,
+                        true
+                    );
+                }, 5);
+            } catch (Exception e) {
+                return ContainerInspectionSummary.notAccessible(
+                    new Position3D(x, y, z),
+                    dimension,
+                    "Server container inspection failed: " + e.getMessage()
+                );
+            }
+        }
+
+        return performWorldContainerInspection(
+            client,
+            client.world,
+            pos,
+            x,
+            y,
+            z,
+            finalRequestedSide,
+            includeNbt,
+            blockEntityMode,
+            dimension,
+            false
+        );
+    }
+
+    private ContainerInspectionSummary performWorldContainerInspection(
+        MinecraftClient client,
+        World world,
+        BlockPos pos,
+        int x,
+        int y,
+        int z,
+        Direction requestedSide,
+        boolean includeNbt,
+        boolean blockEntityMode,
+        String dimension,
+        boolean isServerWorld
+    ) {
+        BlockEntity be = world.getBlockEntity(pos);
+        BlockState state = world.getBlockState(pos);
+        String beType = (be != null) ? Registries.BLOCK_ENTITY_TYPE.getId(be.getType()).toString() : null;
+
+        String nbtSnbt = null;
+        String nbtJson = null;
+        if (includeNbt && be != null) {
+            try {
+                NbtCompound nbt = be.createNbtWithIdentifyingData(world.getRegistryManager());
+                if (nbt != null) {
+                    nbtSnbt = nbt.toString();
+                    nbtJson = FabricTransferCompat.nbtToJson(nbt);
+                }
+            } catch (Throwable t) {
+                LOGGER.warning("[Perception] Failed to read BlockEntity NBT at " + pos + ": " + t.getMessage());
             }
         }
 
@@ -1723,9 +1942,7 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
         Integer cookTimeTotal = null;
         Integer burnTime = null;
         Integer fuelTime = null;
-
-        BlockEntity activeBe = serverBe != null ? serverBe : be;
-        if (activeBe instanceof AbstractFurnaceBlockEntity furnace) {
+        if (be instanceof AbstractFurnaceBlockEntity furnace) {
             try {
                 for (java.lang.reflect.Field f : AbstractFurnaceBlockEntity.class.getDeclaredFields()) {
                     if (net.minecraft.screen.PropertyDelegate.class.isAssignableFrom(f.getType())) {
@@ -1743,26 +1960,196 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             } catch (Throwable ignored) {}
         }
 
-        return new ContainerInspectionSummary(
-            new Position3D(x, y, z),
-            beType != null ? beType : "minecraft:container",
-            inv.toString(),
-            inv.size(),
-            slots,
-            cookTime,
-            cookTimeTotal,
-            burnTime,
-            fuelTime,
-            null,
-            null,
-            List.of(),
-            PerceptionMetadata.verified(getDimension(), serverBe != null ? "SERVER_INTEGRATED" : "CLIENT_LOCAL")
-        );
-    }
+        // 1. If explicit side requested, query Fabric Transfer API directly first
+        if (requestedSide != null && isServerWorld) {
+            FabricTransferCompat.TransferStorageResult transferRes =
+                FabricTransferCompat.inspectItemStorage(world, pos, requestedSide, 65536);
+            if (transferRes.found()) {
+                return new ContainerInspectionSummary(
+                    new Position3D(x, y, z),
+                    beType != null ? beType : "fabric:item_storage",
+                    transferRes.storageClass(),
+                    transferRes.totalViews(),
+                    transferRes.nonEmptySlots(),
+                    cookTime,
+                    cookTimeTotal,
+                    burnTime,
+                    fuelTime,
+                    null,
+                    null,
+                    List.of(),
+                    PerceptionMetadata.verified(dimension, "SERVER_TRANSFER_API"),
+                    nbtSnbt,
+                    nbtJson,
+                    "FABRIC_TRANSFER_API",
+                    transferRes.resolvedSide()
+                );
+            }
+        }
 
-    @Override
-    public ContainerInspectionSummary inspectBlockEntity(int x, int y, int z) {
-        return inspectContainer(x, y, z);
+        // 2. Try Vanilla Inventory (including double chests)
+        Inventory inv = (be instanceof Inventory i) ? i : null;
+        if (state.getBlock() instanceof ChestBlock chestBlock) {
+            try {
+                Inventory doubleInv = ChestBlock.getInventory(chestBlock, state, world, pos, true);
+                if (doubleInv != null) {
+                    inv = doubleInv;
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        if (inv != null && inv.size() > 0 && requestedSide == null) {
+            List<ContainerSlotSummary> slots = new ArrayList<>(inv.size());
+            for (int i = 0; i < inv.size(); i++) {
+                ItemStack stack = inv.getStack(i);
+                if (stack != null && !stack.isEmpty()) {
+                    slots.add(new ContainerSlotSummary(
+                        i,
+                        Registries.ITEM.getId(stack.getItem()).toString(),
+                        stack.getCount(),
+                        stack.getMaxCount(),
+                        stack.getName().getString(),
+                        List.of(),
+                        Map.of()
+                    ));
+                } else {
+                    slots.add(ContainerSlotSummary.empty(i));
+                }
+            }
+            return new ContainerInspectionSummary(
+                new Position3D(x, y, z),
+                beType != null ? beType : "minecraft:container",
+                inv.toString(),
+                inv.size(),
+                slots,
+                cookTime,
+                cookTimeTotal,
+                burnTime,
+                fuelTime,
+                null,
+                null,
+                List.of(),
+                PerceptionMetadata.verified(dimension, isServerWorld ? "SERVER_INTEGRATED" : "CLIENT_LOCAL"),
+                nbtSnbt,
+                nbtJson,
+                "VANILLA_INVENTORY",
+                null
+            );
+        }
+
+        // 3. Fallback to Fabric Transfer API (ItemStorage.SIDED) for modded blocks (Tom's Storage, Drawers, etc.)
+        if (isServerWorld) {
+            FabricTransferCompat.TransferStorageResult transferRes =
+                FabricTransferCompat.inspectItemStorage(world, pos, requestedSide, 65536);
+            if (transferRes.found()) {
+                return new ContainerInspectionSummary(
+                    new Position3D(x, y, z),
+                    beType != null ? beType : "fabric:item_storage",
+                    transferRes.storageClass(),
+                    transferRes.totalViews(),
+                    transferRes.nonEmptySlots(),
+                    cookTime,
+                    cookTimeTotal,
+                    burnTime,
+                    fuelTime,
+                    null,
+                    null,
+                    List.of(),
+                    PerceptionMetadata.verified(dimension, "SERVER_TRANSFER_API"),
+                    nbtSnbt,
+                    nbtJson,
+                    "FABRIC_TRANSFER_API",
+                    transferRes.resolvedSide()
+                );
+            }
+        }
+
+        // 4. Empty vanilla inventory (size == 0) if no Transfer API storage took over
+        if (inv != null) {
+            return new ContainerInspectionSummary(
+                new Position3D(x, y, z),
+                beType != null ? beType : "minecraft:container",
+                inv.toString(),
+                inv.size(),
+                List.of(),
+                cookTime,
+                cookTimeTotal,
+                burnTime,
+                fuelTime,
+                null,
+                null,
+                List.of(),
+                PerceptionMetadata.verified(dimension, isServerWorld ? "SERVER_INTEGRATED" : "CLIENT_LOCAL"),
+                nbtSnbt,
+                nbtJson,
+                "VANILLA_INVENTORY",
+                null
+            );
+        }
+
+        // 5. Non-container BlockEntity (e.g., Beacon, Sign, Spawner) when inspectBlockEntity or include_nbt
+        if ((blockEntityMode || includeNbt) && be != null) {
+            return new ContainerInspectionSummary(
+                new Position3D(x, y, z),
+                beType != null ? beType : "minecraft:block_entity",
+                beType,
+                0,
+                List.of(),
+                cookTime,
+                cookTimeTotal,
+                burnTime,
+                fuelTime,
+                null,
+                null,
+                List.of(),
+                PerceptionMetadata.verified(dimension, isServerWorld ? "SERVER_INTEGRATED" : "CLIENT_LOCAL"),
+                nbtSnbt,
+                nbtJson,
+                "BLOCK_ENTITY_ONLY",
+                null
+            );
+        }
+
+        // 6. Open screen sync fallback for inspectContainer
+        if (!blockEntityMode && client.player != null && client.player.currentScreenHandler != null && client.player.currentScreenHandler.syncId != 0) {
+            List<ContainerSlotSummary> slots = new ArrayList<>();
+            for (int i = 0; i < client.player.currentScreenHandler.slots.size(); i++) {
+                Slot s = client.player.currentScreenHandler.getSlot(i);
+                if (s != null && s.hasStack()) {
+                    ItemStack stack = s.getStack();
+                    slots.add(new ContainerSlotSummary(
+                        i,
+                        Registries.ITEM.getId(stack.getItem()).toString(),
+                        stack.getCount(),
+                        stack.getMaxCount(),
+                        stack.getName().getString(),
+                        List.of(),
+                        Map.of()
+                    ));
+                }
+            }
+            return new ContainerInspectionSummary(
+                new Position3D(x, y, z),
+                beType != null ? beType : "open_screen_container",
+                "Active Screen Container",
+                slots.size(),
+                slots,
+                null, null, null, null, null, null, List.of(),
+                PerceptionMetadata.verified(dimension, "CLIENT_SCREEN_SYNC"),
+                nbtSnbt,
+                nbtJson,
+                "CLIENT_SCREEN_SYNC",
+                null
+            );
+        }
+
+        return ContainerInspectionSummary.notAccessible(
+            new Position3D(x, y, z),
+            dimension,
+            blockEntityMode
+                ? "No BlockEntity found at position."
+                : "Container contents not accessible (neither Vanilla Inventory nor Fabric ItemStorage.SIDED)."
+        );
     }
 
     @Override
@@ -2427,5 +2814,42 @@ public class LiveMinecraftAdapter implements MinecraftAdapter {
             return mod.getTemporalManager().getTimeline(sinceTick, limit, getDimension());
         }
         return new TemporalHistoryResponse("empty", 0, 0, 0, List.of(), List.of(), PerceptionMetadata.notLoaded(getDimension(), "Temporal manager not initialized"));
+    }
+
+    @Override
+    public StudioPayloads.ShaderStatusSummary getStudioShaderStatus() {
+        return shaderDriver.getShaderStatus();
+    }
+
+    @Override
+    public StudioPayloads.ShaderReloadResult reloadStudioShader(
+        String packName,
+        Boolean enabled,
+        Map<String, String> optionOverrides,
+        boolean resetOptions
+    ) {
+        return shaderDriver.reloadShader(packName, enabled, optionOverrides, resetOptions);
+    }
+
+    @Override
+    public StudioPayloads.PacksListSummary listStudioPacks() {
+        return packDriver.listPacks();
+    }
+
+    @Override
+    public StudioPayloads.PackReloadResult applyStudioResourcePacks(
+        List<String> enablePacks,
+        List<String> disablePacks,
+        boolean reload
+    ) {
+        return packDriver.applyResourcePacks(enablePacks, disablePacks, reload);
+    }
+
+    @Override
+    public StudioPayloads.PackReloadResult reloadStudioDataPacks(
+        List<String> enablePacks,
+        List<String> disablePacks
+    ) {
+        return packDriver.reloadDataPacks(enablePacks, disablePacks);
     }
 }

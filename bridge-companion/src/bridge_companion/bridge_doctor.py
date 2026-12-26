@@ -1,4 +1,4 @@
-"""Bridge Doctor & Toolchain Management for Minecraft Engineering Bridge 4.1.
+"""Bridge Doctor & Toolchain Management for Minecraft Engineering Bridge 5.1.
 
 Autonomous system health inspection, toolchain verification, environment diagnostics,
 and non-destructive self-repair for AI engineering agents.
@@ -6,7 +6,6 @@ and non-destructive self-repair for AI engineering agents.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import pathlib
@@ -15,15 +14,21 @@ import secrets
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger("BridgeDoctor")
 
 PRISM_DEFAULT_INSTANCE = (
-    pathlib.Path(os.environ.get("PRISMLAUNCHER_DATA_DIR", pathlib.Path.home() / "AppData" / "Roaming" / "PrismLauncher"))
-    / "instances" / "1.21.1-engineering-test"
+    pathlib.Path(
+        os.environ.get(
+            "PRISMLAUNCHER_DATA_DIR",
+            pathlib.Path.home() / "AppData" / "Roaming" / "PrismLauncher",
+        )
+    )
+    / "instances"
+    / "1.21.1-engineering-test"
 )
 
 
@@ -34,8 +39,8 @@ class DiagnosticCheck:
     passed: bool
     status: str  # OK, WARNING, ERROR, SKIPPED
     message: str
-    remediation: Optional[str] = None
-    data: Dict[str, Any] = field(default_factory=dict)
+    remediation: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -46,8 +51,8 @@ class DoctorReport:
     passed_checks: int
     warning_checks: int
     error_checks: int
-    checks: List[DiagnosticCheck] = field(default_factory=list)
-    remediation_actions_available: List[str] = field(default_factory=list)
+    checks: list[DiagnosticCheck] = field(default_factory=list)
+    remediation_actions_available: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -65,7 +70,7 @@ class RepairReport:
     total_attempted: int
     succeeded: int
     failed: int
-    results: List[RepairResult] = field(default_factory=list)
+    results: list[RepairResult] = field(default_factory=list)
 
 
 class BridgeDoctor:
@@ -74,9 +79,9 @@ class BridgeDoctor:
     def __init__(
         self,
         base_url: str = "http://127.0.0.1:28888",
-        token: Optional[str] = None,
-        workspace_dir: Optional[pathlib.Path] = None,
-        prism_instance_dir: Optional[pathlib.Path] = None,
+        token: str | None = None,
+        workspace_dir: pathlib.Path | None = None,
+        prism_instance_dir: pathlib.Path | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.token = token
@@ -85,7 +90,7 @@ class BridgeDoctor:
 
     def diagnose(self, check_live_network: bool = True) -> DoctorReport:
         """Runs complete diagnostics across toolchains, instances, security, and skills."""
-        checks: List[DiagnosticCheck] = []
+        checks: list[DiagnosticCheck] = []
 
         # 1. Python Runtime
         py_ver = sys.version_info
@@ -143,7 +148,7 @@ class BridgeDoctor:
 
         return DoctorReport(
             overall_status=overall,
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             total_checks=len(checks),
             passed_checks=passed_count,
             warning_checks=warning_count,
@@ -152,12 +157,25 @@ class BridgeDoctor:
             remediation_actions_available=remediations,
         )
 
+    @staticmethod
+    def _find_installed_jdk21_java() -> pathlib.Path | None:
+        java_name = "java.exe" if os.name == "nt" else "java"
+        for base, pattern in (
+            (pathlib.Path(r"C:\Program Files\Amazon Corretto"), "jdk21*"),
+            (pathlib.Path(r"C:\Program Files\Eclipse Adoptium"), "jdk-21*"),
+        ):
+            if base.exists():
+                for entry in sorted(base.glob(pattern), reverse=True):
+                    cand = entry / "bin" / java_name
+                    if cand.is_file():
+                        return cand
+        return None
+
     def _check_java(self) -> DiagnosticCheck:
         java_bin = shutil.which("java")
         if not java_bin:
-            # Check Corretto default
-            cand = pathlib.Path(r"C:\Program Files\Amazon Corretto\jdk21.0.12_8\bin\java.exe")
-            if cand.exists():
+            cand = self._find_installed_jdk21_java()
+            if cand is not None:
                 java_bin = str(cand)
 
         if not java_bin:
@@ -166,16 +184,16 @@ class BridgeDoctor:
                 category="TOOLCHAIN",
                 passed=False,
                 status="ERROR",
-                message="Java executable not found in PATH or standard Corretto 21 location",
-                remediation="Install JDK 21 (Corretto 21 recommended) and add to PATH",
+                message="Java executable not found in PATH or standard JDK 21 locations",
+                remediation="Install JDK 21 (Corretto or Adoptium 21) and add to PATH",
             )
 
         try:
             res = subprocess.run([java_bin, "-version"], capture_output=True, text=True, check=False)
             output = res.stderr or res.stdout
             has_21 = "21." in output or "version \"21" in output
-            jdk21_cand = pathlib.Path(r"C:\Program Files\Amazon Corretto\jdk21.0.12_8\bin\java.exe")
-            if not has_21 and jdk21_cand.exists():
+            jdk21_cand = self._find_installed_jdk21_java()
+            if not has_21 and jdk21_cand is not None:
                 return DiagnosticCheck(
                     name="java_runtime",
                     category="TOOLCHAIN",
@@ -183,6 +201,7 @@ class BridgeDoctor:
                     status="OK",
                     message=f"JDK 21 available at {jdk21_cand} (system PATH default is {output.splitlines()[0] if output else 'Unknown'})",
                     remediation=None,
+                    data={"java_exe": str(jdk21_cand)},
                 )
 
             return DiagnosticCheck(
@@ -191,7 +210,7 @@ class BridgeDoctor:
                 passed=has_21,
                 status="OK" if has_21 else "WARNING",
                 message=f"Java detected at {java_bin}: {output.splitlines()[0] if output else 'Unknown'}",
-                remediation="Bridge 4.1 requires JDK 21+" if not has_21 else None,
+                remediation="Bridge 5.1 requires JDK 21+" if not has_21 else None,
                 data={"path": java_bin, "raw_version": output.strip() if output else ""},
             )
         except Exception as e:
@@ -220,7 +239,7 @@ class BridgeDoctor:
         content = props_file.read_text(encoding="utf-8")
         mc_ok = "minecraft_version=1.21.1" in content
         loader_ok = "loader_version=" in content
-        ver_ok = "mod_version=4.1.0" in content
+        ver_ok = "mod_version=5.1.0" in content
 
         passed = mc_ok and loader_ok and ver_ok
         return DiagnosticCheck(
@@ -228,12 +247,12 @@ class BridgeDoctor:
             category="TOOLCHAIN",
             passed=passed,
             status="OK" if passed else "WARNING",
-            message=f"Fabric Loom config (MC 1.21.1, mod_version=4.1.0): {'VERIFIED' if passed else 'DRIFT DETECTED'}",
-            remediation="Update bridge-mod/gradle.properties to version 4.1.0" if not passed else None,
+            message=f"Fabric Loom config (MC 1.21.1, mod_version=5.1.0): {'VERIFIED' if passed else 'DRIFT DETECTED'}",
+            remediation="Update bridge-mod/gradle.properties to version 5.1.0" if not passed else None,
             data={"mc_ok": mc_ok, "loader_ok": loader_ok, "ver_ok": ver_ok},
         )
 
-    def _check_security_barriers(self) -> List[DiagnosticCheck]:
+    def _check_security_barriers(self) -> list[DiagnosticCheck]:
         checks = []
         # Check loopback binding policy
         loopback_ok = "127.0.0.1" in self.base_url or "localhost" in self.base_url
@@ -260,7 +279,7 @@ class BridgeDoctor:
         )
         return checks
 
-    def _check_test_instance(self) -> List[DiagnosticCheck]:
+    def _check_test_instance(self) -> list[DiagnosticCheck]:
         checks = []
         inst = self.prism_instance_dir
         exists = inst.exists()
@@ -308,7 +327,7 @@ class BridgeDoctor:
 
         return checks
 
-    def _check_skills_and_manifests(self) -> List[DiagnosticCheck]:
+    def _check_skills_and_manifests(self) -> list[DiagnosticCheck]:
         checks = []
         manifest_file = self.workspace_dir / "bridge-agent-manifest.json"
         manifest_ok = manifest_file.exists()
@@ -371,7 +390,7 @@ class BridgeDoctor:
 
         return checks
 
-    def _check_bridge_connectivity(self) -> List[DiagnosticCheck]:
+    def _check_bridge_connectivity(self) -> list[DiagnosticCheck]:
         checks = []
         try:
             import httpx
@@ -404,7 +423,7 @@ class BridgeDoctor:
                     if cap_res.status_code == 200:
                         caps = cap_res.json()
                         total = caps.get("total", 0)
-                        caps_ok = total >= 65
+                        caps_ok = total >= 94
                         checks.append(
                             DiagnosticCheck(
                                 name="bridge_capabilities",
@@ -412,7 +431,7 @@ class BridgeDoctor:
                                 passed=caps_ok,
                                 status="OK" if caps_ok else "WARNING",
                                 message=f"Capabilities discovered: {total} capabilities active",
-                                remediation="Ensure CapabilityRegistry contains all 4.1 capabilities" if not caps_ok else None,
+                                remediation="Ensure CapabilityRegistry contains all 5.1 capabilities" if not caps_ok else None,
                                 data={"total": total},
                             )
                         )
@@ -430,9 +449,9 @@ class BridgeDoctor:
 
         return checks
 
-    def repair(self, targets: Optional[List[str]] = None, dry_run: bool = False) -> RepairReport:
+    def repair(self, targets: list[str] | None = None, dry_run: bool = False) -> RepairReport:
         """Applies safe non-destructive automatic repairs to configuration, schemas, keybinds, and tokens."""
-        results: List[RepairResult] = []
+        results: list[RepairResult] = []
         all_targets = targets or ["sync_skills", "testbed_token", "testbed_options"]
 
         for target in all_targets:
@@ -459,7 +478,7 @@ class BridgeDoctor:
         failed = sum(1 for r in results if not r.success)
 
         return RepairReport(
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             success=(failed == 0),
             total_attempted=len(results),
             succeeded=succeeded,
@@ -555,7 +574,7 @@ class BridgeDoctor:
                 else:
                     new_lines.append(line)
 
-            if not any(l.startswith("fullscreen:") for l in lines):
+            if not any(entry.startswith("fullscreen:") for entry in lines):
                 new_lines.append("fullscreen:false")
                 modified = True
 

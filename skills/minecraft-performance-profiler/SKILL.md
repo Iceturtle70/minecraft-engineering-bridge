@@ -1,40 +1,35 @@
 ---
 name: minecraft-performance-profiler
-description: Deep performance profiling, frametime jitter analysis, tick MSPT/TPS telemetry, and GC/JFR regression analysis for Minecraft Fabric 1.21.1.
+description: Deep performance profiling using live FrametimeRenderMixin frametimes, MSPT/TPS telemetry, ServerTickManager tick control, and GC/JFR regression analysis for Minecraft Fabric 1.21.1.
 ---
 
-# Minecraft Performance Profiler Skill (Bridge 4.1)
+# Minecraft Performance Profiler Skill (Bridge 5.1)
 
 Specialized performance analysis and regression prevention skill for Minecraft Fabric 1.21.1 mods.
 
 ## Activation Criteria
 Activate this skill whenever:
 - Frametimes degrade, micro-stutters occur, or 1%-Low FPS drops significantly.
-- Server MSPT exceeds the 50ms Mojang tick budget (< 20 TPS).
-- Memory churn or GC pause spikes (> 30ms) are detected.
+- Server MSPT exceeds the 50ms Mojang tick budget (< 20 TPS) or chunk BlockEntity density spikes.
 - Comparing performance telemetry between Git commits or mod builds.
-- Measuring Bridge instrumentation overhead vs mod logic.
 
 ## Key Performance Indicators (KPIs)
-- **Frametimes:** Mean FPS, 1%-Low FPS, P95 & P99 frametimes, frametime jitter variance.
-- **Tick Loop:** Mean MSPT (< 25ms target, 50ms hard limit), P95 MSPT, TPS (20.0), Tick spikes (> 50ms).
-- **JVM Runtime:** Heap allocation rate, Garbage Collector pause duration and pause count.
-- **Flight Recorder:** Java Flight Recorder (JFR) sampling for hotspot method identification.
+- **Live Render Frametimes (`FrametimeRenderMixin`):** Mean FPS, 1%-Low FPS, P95 & P99 frametimes in nanoseconds via `GET /api/v1/telemetry/frametimes`.
+- **Tick Loop:** Real client/server tick durations (`Mean MSPT < 25ms`, 50ms hard budget), TPS (20.0), chunk BlockEntity counts.
+- **Shader & Pack Reload Telemetry (`mc_studio`):** `compile_ms` and before/after FPS deltas via `mc_studio(action="shader_ab_test")` plus `reload_ms` on pack reloads.
 
 ## Workflow
 
-### 1. Collect Telemetry
+### 1. Collect Live Telemetry
 ```python
-# MCP Tool: minecraft_diagnostics_ticks
-ticks = client.get_diagnostics_ticks(samples=100)
-
-# Query frametimes ring buffer
-frametimes = client.get_frametimes()
+# Router MCP: mc_diagnose(action="ticks") & mc_diagnose(action="frametimes")
+ticks = client.get_tick_diagnostics(samples=100)
+frametimes = client.get_frametimes(limit=1000)
 ```
 
 ### 2. Compare Profiles Across Builds / Git Commits
 ```python
-# MCP Tool: minecraft_find_performance_regressions
+# Router MCP: mc_diagnose(action="regression")
 report = client.find_performance_regressions(
     baseline_profile={
         "build_id": "commit_a",
@@ -51,11 +46,10 @@ report = client.find_performance_regressions(
         "mean_mspt": 24.0,
         "p95_mspt": 38.0,
         "gc_pause_total_ms": 55.0,
-    }
+    },
 )
 ```
 
 ### 3. Diagnose Hotspots & GC Churn
-- If `mean_mspt` increased > 15%, inspect tick event callbacks and unpooled loop object instantiations.
-- If `1%-low` dropped > 20%, inspect synchronized blocks or long file I/O on render/tick threads.
-- If GC pauses expanded > 30%, inspect large transient collections or NBT/Component string serialization.
+- If `mean_mspt` rises > 15%, inspect tick callbacks and isolate tick progression deterministically via `mc_testing(action="tick_control")`.
+- If `1%-low` drops > 20%, inspect `FrametimeRenderMixin` outliers alongside `inspect_mixins("MinecraftClient")` to identify expensive HUD/render hooks.

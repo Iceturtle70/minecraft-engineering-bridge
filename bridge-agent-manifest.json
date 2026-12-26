@@ -1,9 +1,9 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "name": "minecraft_engineering_bridge",
-  "version": "4.1.0",
-  "title": "Minecraft Engineering Bridge 4.1: Advanced Mod Diagnostics, Root-Cause Analysis, Automated Testing & Reliability Platform",
-  "description": "Technical bridge, root-cause diagnostics, performance regression analysis, record & replay, and deterministic test harness between AI development agents (Antigravity, Codex) and Minecraft 1.21.1 Fabric instances.",
+  "version": "5.1.0",
+  "title": "Minecraft Engineering Bridge 5.1: Live Creative Studio, Token-Minimal Router MCP, Atomic Pipelines, Semantic GUI Control, Live Mixin/LogSentinel & Time-Machine Platform",
+  "description": "Live Creative Studio for Fabric 1.21.1 mods, Iris shaders, resource packs, and data packs, combined with token-minimal Router MCP, atomic execution pipelines, semantic GUI control with Set-of-Mark cropped screenshots, Transfer API & BlockEntity NBT inspection, live Mixin/Frametime/Packet/LogSentinel telemetry, deterministic world checkpoints, tick time-machine, warm-standby, and loopback JDWP HotSwap.",
   "philosophy": {
     "is_bot": false,
     "role": "Precision engineering diagnostics, instrumentation, telemetry, and deterministic automated testing platform for AI coding agents",
@@ -26,11 +26,11 @@
   "security_model": {
     "loopback_only": "127.0.0.1",
     "session_token": "Cryptographically generated or auto-discovered from test instance config",
-    "testbed_quarantine": "Use Engineering_Autonomous_Test_World in an isolated test instance.",
-    "protective_locks": "Use a dedicated test instance and disposable test worlds only.",
+    "testbed_quarantine": "Mutating actions, block placements, and entity spawns are strictly confined to designated test worlds (e.g. Engineering_Autonomous_Test_World)",
+    "protective_locks": "Productive user worlds and active gameplay windows are permanently protected and never touched",
     "zero_focus_stealing": "Tests run in background windowed mode without mouse or keyboard hooks"
   },
-  "capability_count": 76,
+  "capability_count": 94,
   "capabilities": [
     {
       "id": "player.state.read",
@@ -102,12 +102,13 @@
       "name": "Use Item / Right Click",
       "category": "PLAYER_CONTROL",
       "security_level": "MUTATING_TEST",
-      "description": "Perform right click / item use on main hand or offhand.",
+      "description": "Perform right click / item or crosshair block/entity interaction on main hand or offhand with optional sneak.",
       "endpoint": "/api/v1/gameplay/action",
       "method": "POST",
       "parameters": [
         "hand",
         "duration_ms",
+        "sneak",
         "allow_mutations"
       ]
     },
@@ -202,13 +203,16 @@
       "name": "Give Test Item",
       "category": "INVENTORY",
       "security_level": "MUTATING_TEST",
-      "description": "Spawn test item into player hotbar/inventory.",
+      "description": "Spawn test item into player hotbar/inventory with optional custom name, lore, custom_data, and 1.21.1 components_snbt.",
       "endpoint": "/api/v1/gameplay/inventory/give",
       "method": "POST",
       "parameters": [
         "item_id",
         "count",
         "custom_name",
+        "lore",
+        "custom_data",
+        "components_snbt",
         "allow_mutations"
       ]
     },
@@ -253,7 +257,7 @@
       "name": "Inspect Open Screen",
       "category": "GUI",
       "security_level": "READ_ONLY",
-      "description": "Inspect currently active Minecraft GUI screen, class name, title, widgets, and ScreenHandler slots.",
+      "description": "Inspect currently active Minecraft GUI screen, dimensions, HandledScreen coordinates, recursive widgets with tooltips, and ScreenHandler slots.",
       "endpoint": "/api/v1/gameplay/gui",
       "method": "GET"
     },
@@ -324,6 +328,26 @@
       ]
     },
     {
+      "id": "gui.mouse.interact",
+      "name": "GUI Mouse Click / Scroll Interaction",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Execute coordinate-based mouse click, press, release, scroll, or move on active screen with optional Shift/Ctrl modifiers.",
+      "endpoint": "/api/v1/gameplay/gui/mouse",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "button",
+        "action",
+        "scroll_delta",
+        "horizontal_delta",
+        "shift",
+        "ctrl",
+        "allow_mutations"
+      ]
+    },
+    {
       "id": "world.block.mine",
       "name": "Mine / Break Block",
       "category": "WORLD_INTERACTIONS",
@@ -355,15 +379,49 @@
       ]
     },
     {
+      "id": "world.block.interact",
+      "name": "Interact With Block",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Perform right-click interaction on block coordinates with face, hand, sneak, and inside_block control.",
+      "endpoint": "/api/v1/gameplay/block/interact",
+      "method": "POST",
+      "parameters": [
+        "x",
+        "y",
+        "z",
+        "face",
+        "hand",
+        "sneak",
+        "inside_block",
+        "allow_mutations"
+      ]
+    },
+    {
       "id": "world.command.execute",
       "name": "Execute Safe Command",
       "category": "WORLD_INTERACTIONS",
       "security_level": "MUTATING_TEST",
-      "description": "Execute authorized gameplay test command (e.g. /gamemode, /effect, /damage).",
+      "description": "Execute authorized gameplay test command with direct IntegratedServer feedback and return value.",
       "endpoint": "/api/v1/gameplay/command",
       "method": "POST",
       "parameters": [
         "command",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.command.batch",
+      "name": "Execute Command Batch",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Execute a batch of authorized commands synchronously on IntegratedServer with direct per-command feedback.",
+      "endpoint": "/api/v1/gameplay/commands/batch",
+      "method": "POST",
+      "parameters": [
+        "commands",
+        "stop_on_error",
+        "include_feedback",
         "allow_mutations"
       ]
     },
@@ -514,13 +572,14 @@
       "name": "Inspect Block Entity",
       "category": "WORLD_PERCEPTION",
       "security_level": "READ_ONLY",
-      "description": "Universal block entity data inspection including modded BEs and custom NBT/components.",
+      "description": "Universal block entity data inspection including modded BEs, Fabric Transfer API storage, and server NBT (SNBT + JSON).",
       "endpoint": "/api/v1/world/block-entity/inspect",
       "method": "GET",
       "parameters": [
         "x",
         "y",
-        "z"
+        "z",
+        "side"
       ]
     },
     {
@@ -528,13 +587,15 @@
       "name": "Universal Container Inspection",
       "category": "WORLD_PERCEPTION",
       "security_level": "READ_ONLY",
-      "description": "Inspect chests, double chests, barrels, hoppers, furnaces with full slot contents and cook/burn progress.",
+      "description": "Inspect chests, double chests, barrels, hoppers, furnaces, and Fabric Transfer API (ItemStorage.SIDED) storages with optional side and NBT.",
       "endpoint": "/api/v1/world/container/inspect",
       "method": "GET",
       "parameters": [
         "x",
         "y",
-        "z"
+        "z",
+        "side",
+        "include_nbt"
       ]
     },
     {
@@ -1076,61 +1137,254 @@
         "data",
         "commitHash"
       ]
+    },
+    {
+      "id": "gui.semantic.act",
+      "name": "Semantic GUI Selector Interaction",
+      "category": "GUI",
+      "security_level": "MUTATING_TEST",
+      "description": "Resolve widget or slot selectors (tooltip~=, text~=, widget:index=, slot:item=, slot:, xy:) to screen coordinates, interact, and return slot/tooltip deltas.",
+      "endpoint": "/api/v1/gameplay/gui/act",
+      "method": "POST",
+      "parameters": [
+        "selector",
+        "button",
+        "action",
+        "scroll_delta",
+        "horizontal_delta",
+        "shift",
+        "ctrl",
+        "wait_ticks",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "pipeline.execute",
+      "name": "Atomic Execution Pipeline",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Execute multi-step gameplay, GUI, wait_for, assertion, and auto-rollback workflows in a single atomic request.",
+      "endpoint": "/api/v1/pipeline/run",
+      "method": "POST",
+      "parameters": [
+        "steps",
+        "stop_on_error",
+        "checkpoint_box",
+        "auto_rollback",
+        "compact",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.checkpoint.create",
+      "name": "Create World Region Checkpoint",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Capture an in-memory snapshot of block states, BlockEntity NBT, and player state for deterministic rollback.",
+      "endpoint": "/api/v1/world/checkpoint",
+      "method": "POST",
+      "parameters": [
+        "checkpoint_id",
+        "min_x",
+        "min_y",
+        "min_z",
+        "max_x",
+        "max_y",
+        "max_z",
+        "include_player",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "world.checkpoint.rollback",
+      "name": "Rollback World Region Checkpoint",
+      "category": "WORLD_INTERACTIONS",
+      "security_level": "MUTATING_TEST",
+      "description": "Restore block states, BlockEntity NBT, and player state from a captured checkpoint in milliseconds.",
+      "endpoint": "/api/v1/world/rollback",
+      "method": "POST",
+      "parameters": [
+        "checkpoint_id",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "testing.tick.control",
+      "name": "Server Tick Freeze & Step Control",
+      "category": "TESTING",
+      "security_level": "MUTATING_TEST",
+      "description": "Control IntegratedServer TickManager (STATUS, FREEZE, UNFREEZE, STEP, SPRINT, RATE) for deterministic timing.",
+      "endpoint": "/api/v1/testing/tick",
+      "method": "POST",
+      "parameters": [
+        "action",
+        "ticks",
+        "rate",
+        "wait",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "diagnostics.mixins.inspect",
+      "name": "Live JVM Mixin Inspector",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Inspect applied SpongeMixin targets, priorities, configs, and owning mod IDs in the live JVM.",
+      "endpoint": "/api/v1/diagnostics/mixins",
+      "method": "GET",
+      "parameters": [
+        "target",
+        "mod_id"
+      ]
+    },
+    {
+      "id": "diagnostics.errors.query",
+      "name": "Query Live Error Ring Buffer",
+      "category": "DIAGNOSTICS",
+      "security_level": "READ_ONLY",
+      "description": "Query deduplicated runtime errors, warnings, and truncated stack frames captured by LiveLogSentinel.",
+      "endpoint": "/api/v1/diagnostics/errors",
+      "method": "GET",
+      "parameters": [
+        "since_id",
+        "limit"
+      ]
+    },
+    {
+      "id": "studio.shader.status",
+      "name": "Query Live Shader Pipeline Status",
+      "category": "STUDIO",
+      "security_level": "READ_ONLY",
+      "description": "Inspect Iris pipeline status, active shaderpack, options, profile info, and parsed GLSL errors.",
+      "endpoint": "/api/v1/studio/shader/status",
+      "method": "GET",
+      "parameters": []
+    },
+    {
+      "id": "studio.shader.reload",
+      "name": "Live Shader Reload & Option Override",
+      "category": "STUDIO",
+      "security_level": "MUTATING_TEST",
+      "description": "Apply shaderpack or option overrides, reload Iris pipeline live, measure compile time, and return structured GLSL diagnostics.",
+      "endpoint": "/api/v1/studio/shader/reload",
+      "method": "POST",
+      "parameters": [
+        "pack_name",
+        "enabled",
+        "options",
+        "reset_options",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "studio.image.diff",
+      "name": "Visual Look-Dev PNG Image Diff",
+      "category": "STUDIO",
+      "security_level": "READ_ONLY",
+      "description": "Compute MSE, PSNR, mean luminance, clipping percentages, changed pixel ratio, and optional amplified diff overlay PNG.",
+      "endpoint": "/api/v1/studio/image/diff",
+      "method": "POST",
+      "parameters": [
+        "before_path",
+        "after_path",
+        "write_diff_image",
+        "diff_output_path",
+        "pixel_threshold"
+      ]
+    },
+    {
+      "id": "studio.packs.list",
+      "name": "List Resource & Data Packs",
+      "category": "STUDIO",
+      "security_level": "READ_ONLY",
+      "description": "Enumerate available and enabled resource packs and data packs along with their directories.",
+      "endpoint": "/api/v1/studio/packs",
+      "method": "GET",
+      "parameters": []
+    },
+    {
+      "id": "studio.resourcepack.apply",
+      "name": "Live Apply & Reload Resource Packs",
+      "category": "STUDIO",
+      "security_level": "MUTATING_TEST",
+      "description": "Enable or disable resource packs, trigger client.reloadResources(), and return missing texture/model/shader warnings.",
+      "endpoint": "/api/v1/studio/resourcepack/apply",
+      "method": "POST",
+      "parameters": [
+        "enable",
+        "disable",
+        "reload",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "studio.datapack.reload",
+      "name": "Live Server Data Pack Reload",
+      "category": "STUDIO",
+      "security_level": "MUTATING_TEST",
+      "description": "Enable or disable integrated server datapacks, execute server.reloadResources(), and report JSON/codec errors.",
+      "endpoint": "/api/v1/studio/datapack/reload",
+      "method": "POST",
+      "parameters": [
+        "enable",
+        "disable",
+        "allow_mutations"
+      ]
+    },
+    {
+      "id": "studio.mod.hotswap",
+      "name": "Remapped Mod Build & JDWP HotSwap",
+      "category": "STUDIO",
+      "security_level": "MUTATING_TEST",
+      "description": "Incrementally build remapped Fabric 1.21.1 mod classes and redefine changed bytecode over loopback JDWP without restarting.",
+      "endpoint": "Companion/JDWP",
+      "method": "COMPANION",
+      "parameters": [
+        "project_dir",
+        "jdwp_port",
+        "mapping_mode"
+      ]
+    },
+    {
+      "id": "studio.project.scaffold",
+      "name": "Scaffold Mod / Shader / Pack Project",
+      "category": "STUDIO",
+      "security_level": "ADMIN",
+      "description": "Generate compilable Fabric 1.21.1 mod, Iris shaderpack, 1.21.1 resource pack, or data pack templates in allowed studio workspaces.",
+      "endpoint": "Companion",
+      "method": "COMPANION",
+      "parameters": [
+        "kind",
+        "name",
+        "workspace_root",
+        "mod_id",
+        "author"
+      ]
     }
   ],
+  "mcp_modes": {
+    "default": "router",
+    "env_var": "BRIDGE_MCP_MODE",
+    "router": {
+      "tool_count": 9,
+      "wire_format": "compact JSON (empty air slots and zero-noise defaults stripped)"
+    },
+    "legacy": {
+      "tool_count": 58,
+      "opt_in": "BRIDGE_MCP_MODE=legacy",
+      "wire_format": "compact JSON"
+    }
+  },
   "mcp_tools": [
-    "minecraft_status",
-    "minecraft_start_instance",
-    "minecraft_stop_instance",
-    "minecraft_restore_keybinds",
-    "minecraft_join_world",
-    "minecraft_leave_world",
-    "minecraft_get_state",
-    "minecraft_get_inventory",
-    "minecraft_give_item",
-    "minecraft_damage_player",
-    "minecraft_set_player_health",
-    "minecraft_select_hotbar",
-    "minecraft_equip_item",
-    "minecraft_equip_accessory",
-    "minecraft_player_action",
-    "minecraft_player_input",
-    "minecraft_look_at",
-    "minecraft_press_key",
-    "minecraft_execute_command",
-    "minecraft_capture_screenshot",
-    "minecraft_get_gui_state",
-    "minecraft_click_gui_button",
-    "minecraft_interact_gui_slot",
-    "minecraft_write_gui_text",
-    "minecraft_get_chat",
-    "minecraft_get_capabilities",
-    "minecraft_run_scenario",
-    "minecraft_emergency_stop",
-    "minecraft_task_journal",
-    "minecraft_diagnostics_events",
-    "minecraft_diagnostics_packets",
-    "minecraft_diagnostics_ticks",
-    "minecraft_trace_mod",
-    "minecraft_inspect_item_components",
-    "minecraft_diff_items",
-    "minecraft_query_registry",
-    "minecraft_query_tag",
-    "minecraft_test_fixture",
-    "minecraft_evaluate_assertion",
-    "minecraft_temporal_snapshot",
-    "minecraft_discover_tools",
-    "minecraft_doctor_diagnose",
-    "minecraft_doctor_repair",
-    "minecraft_analyze_root_cause",
-    "minecraft_analyze_mod_conflicts",
-    "minecraft_record_scenario",
-    "minecraft_replay_scenario",
-    "minecraft_list_recordings",
-    "minecraft_generate_tests",
-    "minecraft_find_performance_regressions",
-    "minecraft_query_technical_memory",
-    "minecraft_store_evidence"
+    "mc_lifecycle",
+    "mc_player",
+    "mc_world",
+    "mc_gui",
+    "mc_pipeline",
+    "mc_diagnose",
+    "mc_testing",
+    "mc_studio",
+    "mc_schema"
   ],
   "mcp_resources": [
     {

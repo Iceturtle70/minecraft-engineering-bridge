@@ -6,14 +6,17 @@ import net.engineeringbridge.benchmark.BenchmarkSessionManager;
 import net.engineeringbridge.config.GraphicsController;
 import net.engineeringbridge.profiler.JfrController;
 import net.engineeringbridge.server.BridgeHttpServer;
+import net.engineeringbridge.telemetry.BridgeRuntimeHooks;
 import net.engineeringbridge.telemetry.FrametimeRingBuffer;
+import net.engineeringbridge.telemetry.LiveErrorRingBuffer;
 import net.engineeringbridge.telemetry.LogRingBuffer;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.UUID;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -24,6 +27,8 @@ public class MinecraftBridgeMod implements ClientModInitializer {
     private static MinecraftBridgeMod instance;
     private final FrametimeRingBuffer ringBuffer = new FrametimeRingBuffer();
     private final LogRingBuffer logBuffer = new LogRingBuffer();
+    private final LiveErrorRingBuffer liveErrorBuffer = new LiveErrorRingBuffer();
+    private volatile long clientTickStartNs = 0L;
     private final BenchmarkSessionManager sessionManager = new BenchmarkSessionManager();
     private final GraphicsController graphicsController = new GraphicsController();
     private final net.engineeringbridge.world.WorldController worldController = new net.engineeringbridge.world.WorldController();
@@ -65,9 +70,11 @@ public class MinecraftBridgeMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         instance = this;
-        logBuffer.log("INFO", "Initializing Minecraft Engineering Bridge v1.0.0");
+        BridgeRuntimeHooks.bind(ringBuffer, diagnosticsController.getPacketTracing(), liveErrorBuffer);
+        net.engineeringbridge.compat.LiveLogSentinel.install(logBuffer);
+        logBuffer.log("INFO", "Initializing Minecraft Engineering Bridge v5.1.0");
         LOGGER.info("=================================================");
-        LOGGER.info(" Initializing Minecraft Engineering Bridge v1.0.0");
+        LOGGER.info(" Initializing Minecraft Engineering Bridge v5.1.0");
         LOGGER.info("=================================================");
 
         // Register Fabric Client Chat and Game message listeners
@@ -90,22 +97,42 @@ public class MinecraftBridgeMod implements ClientModInitializer {
 
         // Hook Client Tick for Tick & Lifecycle Inspector
         try {
+            net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(client -> {
+                this.clientTickStartNs = System.nanoTime();
+            });
             net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
                 if (client != null && client.world != null) {
                     long tick = client.world.getTime();
+                    BridgeRuntimeHooks.updateTick(tick);
+                    double clientMs = this.clientTickStartNs > 0L
+                        ? Math.max(0.01, (System.nanoTime() - this.clientTickStartNs) / 1_000_000.0)
+                        : 5.0;
                     double mspt = 20.0;
                     if (client.getServer() != null) {
                         mspt = client.getServer().getAverageTickTime();
                     }
                     int entCount = client.world.getRegularEntityCount();
+                    int beCount = 0;
+                    if (client.player != null) {
+                        var cp = client.player.getChunkPos();
+                        var cm = client.world.getChunkManager();
+                        for (int dx = -1; dx <= 1; dx++) {
+                            for (int dz = -1; dz <= 1; dz++) {
+                                var chunk = cm.getWorldChunk(cp.x + dx, cp.z + dz);
+                                if (chunk != null) {
+                                    beCount += chunk.getBlockEntities().size();
+                                }
+                            }
+                        }
+                    }
                     diagnosticsController.getTickInspector().recordTick(
                         net.engineeringbridge.diagnostics.TickTelemetryRecord.of(
-                            tick, tick, 5.0, mspt, entCount, 0, 0, java.util.Map.of(), java.util.Map.of()
+                            tick, tick, clientMs, mspt, entCount, beCount, 0, java.util.Map.of(), java.util.Map.of()
                         )
                     );
                 }
             });
-            LOGGER.info("[Bridge] ClientTickEvents.END_CLIENT_TICK registered.");
+            LOGGER.info("[Bridge] ClientTickEvents START/END registered.");
         } catch (Throwable t) {
             LOGGER.warning("[Bridge] Could not register ClientTickEvents: " + t.getMessage());
         }
@@ -203,7 +230,9 @@ public class MinecraftBridgeMod implements ClientModInitializer {
     }
 
     private String initializeSessionToken() {
-        String token = UUID.randomUUID().toString();
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         try {
             Path configDir = FabricLoader.getInstance().getConfigDir();
             Path tokenFile = configDir.resolve(".bridge_token");

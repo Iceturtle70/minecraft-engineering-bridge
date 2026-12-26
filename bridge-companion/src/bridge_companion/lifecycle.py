@@ -9,12 +9,16 @@ Guarantees:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
 import logging
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -242,7 +246,7 @@ def deploy_mod_to_test_instance(
             / "bridge-mod"
             / "build"
             / "libs"
-            / "minecraft-bridge-mod-4.1.0.jar"
+            / "minecraft-bridge-mod-5.1.0.jar"
         )
         if not candidate.exists():
             # Fallback to any minecraft-bridge-mod-*.jar excluding sources
@@ -263,10 +267,8 @@ def deploy_mod_to_test_instance(
     # Remove older versions if present
     for old_jar in mods_dir.glob("minecraft-bridge-mod-*.jar"):
         if old_jar.name != built_jar.name:
-            try:
+            with contextlib.suppress(OSError):
                 old_jar.unlink(missing_ok=True)
-            except OSError:
-                pass
     target_jar = mods_dir / built_jar.name
 
     shutil.copy2(built_jar, target_jar)
@@ -280,6 +282,8 @@ def start_test_instance(
     join_world: str | None = TEST_WORLD_NAME,
     prism_exe: pathlib.Path = DEFAULT_PRISM_EXE,
     test_instance_path: pathlib.Path = TEST_INSTANCE_DIR,
+    warm_standby: bool = False,
+    idle_timeout_seconds: int = 600,
 ) -> dict[str, Any]:
     """Start isolated test instance via PrismLauncher, verify LIVE adapter and optionally join world."""
     # 1. Productive instance conflict check
@@ -428,6 +432,9 @@ def start_test_instance(
         else:
             world_status = "ALREADY_IN_WORLD"
 
+    if warm_standby and running_pid is not None:
+        _arm_warm_standby(running_pid, max(30, int(idle_timeout_seconds)), test_instance_path)
+
     return {
         "status": "READY",
         "pid": running_pid,
@@ -436,6 +443,7 @@ def start_test_instance(
         "world": state.world.name if state.world else None,
         "world_join_status": world_status,
         "port": BRIDGE_PORT,
+        "warm_standby": warm_standby,
     }
 
 
@@ -491,7 +499,173 @@ def stop_test_instance(
         pass
 
     cleanup_test_locks()
+    warm_state_file = _warm_state_path(TEST_INSTANCE_DIR)
+    warm_state_file.unlink(missing_ok=True)
     return {"status": "STOPPED", "pid": pid}
+
+
+def _warm_state_path(test_instance_path: pathlib.Path = TEST_INSTANCE_DIR) -> pathlib.Path:
+    return test_instance_path / "minecraft" / "config" / ".bridge_warm_state.json"
+
+
+def touch_warm_activity(test_instance_path: pathlib.Path = TEST_INSTANCE_DIR) -> bool:
+    """Update last_activity timestamp so warm-standby watchdog resets its idle countdown."""
+    state_file = _warm_state_path(test_instance_path)
+    if not state_file.exists():
+        return False
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        data["last_activity"] = time.time()
+        state_file.write_text(json.dumps(data), encoding="utf-8")
+        return True
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def get_warm_standby_status(test_instance_path: pathlib.Path = TEST_INSTANCE_DIR) -> dict[str, Any]:
+    """Return warm-standby watchdog state and remaining idle TTL if active."""
+    state_file = _warm_state_path(test_instance_path)
+    pid = is_test_instance_running()
+    if pid is None or not state_file.exists():
+        return {"active": False, "pid": pid}
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        idle_limit = int(data.get("idle_timeout_seconds", 600))
+        last_act = float(data.get("last_activity", time.time()))
+        elapsed = max(0.0, time.time() - last_act)
+        return {
+            "active": int(data.get("pid", -1)) == pid,
+            "pid": pid,
+            "idle_timeout_seconds": idle_limit,
+            "idle_elapsed_seconds": round(elapsed, 1),
+            "remaining_seconds": round(max(0.0, idle_limit - elapsed), 1),
+        }
+    except (OSError, ValueError, TypeError):
+        return {"active": False, "pid": pid}
+
+
+def _arm_warm_standby(
+    pid: int,
+    idle_timeout_seconds: int,
+    test_instance_path: pathlib.Path = TEST_INSTANCE_DIR,
+) -> None:
+    state_file = _warm_state_path(test_instance_path)
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state_file.write_text(
+        json.dumps(
+            {
+                "pid": pid,
+                "started_at": time.time(),
+                "last_activity": time.time(),
+                "idle_timeout_seconds": idle_timeout_seconds,
+            }
+        ),
+        encoding="utf-8",
+    )
+    creation_flags = 0
+    if hasattr(subprocess, "DETACHED_PROCESS"):
+        creation_flags |= subprocess.DETACHED_PROCESS
+    if hasattr(subprocess, "CREATE_NEW_PROCESS_GROUP"):
+        creation_flags |= subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "bridge_companion.lifecycle",
+            "--watchdog",
+            str(pid),
+            str(idle_timeout_seconds),
+            str(test_instance_path),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creation_flags,
+    )
+
+
+def evaluate_warm_standby_tick(
+    pid: int,
+    idle_timeout_seconds: int,
+    test_instance_path: pathlib.Path = TEST_INSTANCE_DIR,
+    now: float | None = None,
+) -> str:
+    """Single watchdog evaluation step returning KEEP_ALIVE, STOP_PRODUCTIVE_CONFLICT, STOP_IDLE, or EXIT_MISSING."""
+    running = is_test_instance_running()
+    if running != pid:
+        return "EXIT_MISSING"
+    is_prod, _ = is_productive_instance_active()
+    if is_prod:
+        return "STOP_PRODUCTIVE_CONFLICT"
+    state_file = _warm_state_path(test_instance_path)
+    if not state_file.exists():
+        return "KEEP_ALIVE"
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        last_act = float(data.get("last_activity", 0.0))
+        cur = now if now is not None else time.time()
+        if cur - last_act >= idle_timeout_seconds:
+            return "STOP_IDLE"
+    except (OSError, ValueError, TypeError):
+        pass
+    return "KEEP_ALIVE"
+
+
+def configure_test_jdwp(
+    enable: bool = True,
+    port: int = 5005,
+    test_instance_path: pathlib.Path = TEST_INSTANCE_DIR,
+) -> dict[str, Any]:
+    """Enable or disable loopback-only JDWP HotSwap agent on isolated test instance.cfg with backup."""
+    canonical = test_instance_path.resolve()
+    if "1.21.1-engineering-test" not in str(canonical).lower():
+        raise LifecycleSecurityError(
+            f"Security Alert: configure_test_jdwp is restricted to 1.21.1-engineering-test, got {canonical}"
+        )
+    if not (1024 <= int(port) <= 65535):
+        raise ValueError(f"Invalid JDWP port: {port}")
+    running_pid = is_test_instance_running()
+    if running_pid is not None:
+        raise RuntimeError(
+            f"Cannot update JDWP JVM args while test instance is running (PID {running_pid}). Stop it first."
+        )
+
+    cfg_path = canonical / "instance.cfg"
+    if not cfg_path.exists():
+        raise FileNotFoundError(f"Test instance.cfg not found: {cfg_path}")
+
+    backup_path = canonical / "instance.cfg.bak"
+    shutil.copy2(cfg_path, backup_path)
+
+    text = cfg_path.read_text(encoding="utf-8")
+    jdwp_flag = f"-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:{int(port)}"
+    new_lines: list[str] = []
+    updated = False
+
+    for line in text.splitlines():
+        if line.startswith("JvmArgs="):
+            raw_val = line[len("JvmArgs=") :]
+            quoted = raw_val.startswith('"') and raw_val.endswith('"')
+            inner = raw_val[1:-1] if quoted else raw_val
+            cleaned = re.sub(r"\s*-agentlib:jdwp=[^\s\"]+", "", inner).strip()
+            final_inner = f"{cleaned} {jdwp_flag}".strip() if enable else cleaned
+            new_line = f'JvmArgs="{final_inner}"' if quoted else f"JvmArgs={final_inner}"
+            new_lines.append(new_line)
+            updated = True
+        else:
+            new_lines.append(line)
+
+    if enable and not updated:
+        new_lines.append(f'JvmArgs="{jdwp_flag}"')
+
+    cfg_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return {
+        "status": "OK",
+        "jdwp_enabled": enable,
+        "host": "127.0.0.1",
+        "port": int(port),
+        "backup_path": str(backup_path),
+        "config_path": str(cfg_path),
+    }
 
 
 def get_lifecycle_status() -> dict[str, Any]:
@@ -544,4 +718,31 @@ def get_lifecycle_status() -> dict[str, Any]:
             "test_instance": str(TEST_INSTANCE_DIR),
             "prism_exe": str(DEFAULT_PRISM_EXE),
         },
+        "warm_standby": get_warm_standby_status(),
     }
+
+
+def _run_watchdog_loop(pid: int, idle_timeout: int, instance_path: pathlib.Path) -> int:
+    while True:
+        time.sleep(5.0)
+        verdict = evaluate_warm_standby_tick(pid, idle_timeout, instance_path)
+        if verdict == "EXIT_MISSING":
+            _warm_state_path(instance_path).unlink(missing_ok=True)
+            return 0
+        if verdict in ("STOP_PRODUCTIVE_CONFLICT", "STOP_IDLE"):
+            try:
+                stop_test_instance(pid=pid, clean_world_save=(verdict == "STOP_IDLE"))
+            except (BridgeClientError, httpx.HTTPError, OSError, RuntimeError) as e:
+                logger.warning("Warm-standby stop failed: %s", e)
+            return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "--watchdog":
+        raise SystemExit(
+            _run_watchdog_loop(
+                int(sys.argv[2]),
+                int(sys.argv[3]),
+                pathlib.Path(sys.argv[4]) if len(sys.argv) > 4 else TEST_INSTANCE_DIR,
+            )
+        )

@@ -1,4 +1,4 @@
-"""Deterministic Automated Test Harness for Minecraft Engineering Bridge 4.0.
+"""Deterministic Automated Test Harness for Minecraft Engineering Bridge 5.1.
 
 Provides standard 7-phase test execution:
 1. Preflight Verification
@@ -12,18 +12,20 @@ Provides standard 7-phase test execution:
 
 from __future__ import annotations
 
+import contextlib
 import time
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from .client import BridgeClient
 from .testing_models import (
     AssertionRequest,
     AssertionResult,
-    TestFixtureCleanupRequest,
-    TestFixtureResult,
-    TestFixtureSetupRequest,
     TemporalStateSnapshot,
+    TestFixtureCleanupRequest,
+    TestFixtureSetupRequest,
 )
 
 
@@ -34,15 +36,15 @@ class TestScenarioResult(BaseModel):
     duration_ms: float
     preflight_passed: bool
     fixture_applied: bool
-    assertion_results: List[AssertionResult] = Field(default_factory=list)
-    initial_snapshot: Optional[TemporalStateSnapshot] = None
-    final_snapshot: Optional[TemporalStateSnapshot] = None
+    assertion_results: list[AssertionResult] = Field(default_factory=list)
+    initial_snapshot: TemporalStateSnapshot | None = None
+    final_snapshot: TemporalStateSnapshot | None = None
     cleanup_success: bool = True
-    error_message: Optional[str] = None
+    error_message: str | None = None
 
 
 class DeterministicTestHarness:
-    """Executes deterministic test scenarios against Minecraft via Bridge 4.0."""
+    """Executes deterministic test scenarios against Minecraft via Bridge 5.1."""
 
     def __init__(self, client: BridgeClient):
         self.client = client
@@ -50,13 +52,13 @@ class DeterministicTestHarness:
     def run_scenario(
         self,
         name: str,
-        fixture: Optional[TestFixtureSetupRequest] = None,
-        action: Optional[Callable[[], Any]] = None,
-        assertions: Optional[List[AssertionRequest]] = None,
+        fixture: TestFixtureSetupRequest | None = None,
+        action: Callable[[], Any] | None = None,
+        assertions: list[AssertionRequest] | None = None,
         timeout_seconds: float = 10.0,
     ) -> TestScenarioResult:
         start_time = time.perf_counter()
-        assertion_results: List[AssertionResult] = []
+        assertion_results: list[AssertionResult] = []
         fixture_applied = False
         initial_snap = None
         final_snap = None
@@ -85,10 +87,8 @@ class DeterministicTestHarness:
             )
 
         # 2. Pre-state Snapshot
-        try:
+        with contextlib.suppress(Exception):
             initial_snap = self.client.capture_temporal_snapshot(f"{name}_pre")
-        except Exception:
-            pass
 
         # 3. Fixture Injection
         fixture_id = fixture.fixture_id if fixture else f"fix_{int(time.time())}"
@@ -126,10 +126,8 @@ class DeterministicTestHarness:
                 error_msg = f"Assertion call failed: {e}"
 
         # 6. Post-state Snapshot
-        try:
+        with contextlib.suppress(Exception):
             final_snap = self.client.capture_temporal_snapshot(f"{name}_post")
-        except Exception:
-            pass
 
         # 7. Teardown / Cleanup
         cleanup_ok = True

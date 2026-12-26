@@ -23,15 +23,23 @@ public class GameplayController {
             return true;
         }
 
+        if ("true".equalsIgnoreCase(System.getProperty("bridge.allow.all.worlds")) ||
+            "true".equalsIgnoreCase(System.getenv("BRIDGE_ALLOW_ALL_WORLDS"))) {
+            return false;
+        }
+
         String lower = worldName.toLowerCase(Locale.ROOT);
 
         // Support only the dedicated worlds used by the test suites.
-        if (!java.util.Set.of("engineering_autonomous_test_world", "benchmark_test_world",
-                "flat_stress_testing").contains(lower)) {
+        if (!java.util.Set.of(
+            "engineering_autonomous_test_world",
+            "benchmark_test_world",
+            "flat_stress_testing"
+        ).contains(lower)) {
             return true;
         }
 
-        // 2. Resolve canonical paths if FabricLoader is active
+        // Resolve canonical paths if FabricLoader is active
         try {
             Class<?> flClass = Class.forName("net.fabricmc.loader.api.FabricLoader");
             Object flInstance = flClass.getMethod("getInstance").invoke(null);
@@ -41,32 +49,16 @@ public class GameplayController {
                     java.nio.file.Path canonicalGameDir = gameDir.toRealPath();
                     String gamePath = canonicalGameDir.toString().toLowerCase(Locale.ROOT);
 
-                    // Check if running in primary / productive instance folder
-                    boolean isPrimaryInstance = gamePath.contains("instances\\1.21.1\\")
-                        || gamePath.endsWith("instances\\1.21.1")
-                        || gamePath.contains("instances/1.21.1/")
-                        || gamePath.endsWith("instances/1.21.1")
-                        || gamePath.contains("instances\\1.21.1-nvidium-bench");
+                    boolean isTestInstance = gamePath.contains("1.21.1-engineering-test");
+                    boolean isPrimaryInstance = (gamePath.contains("instances\\1.21.1")
+                        || gamePath.contains("instances/1.21.1")) && !isTestInstance;
 
                     if (isPrimaryInstance) {
-                        // In primary instance, ONLY permit explicitly marked test saves
-                        boolean isExplicitTest = lower.contains("benchmark_test")
-                            || lower.contains("flat_stress")
-                            || lower.startsWith("test_")
-                            || lower.contains("engineering_")
-                            || lower.contains("autonomous_test");
+                        boolean isExplicitTest = lower.equals("engineering_autonomous_test_world")
+                            || lower.equals("benchmark_test_world")
+                            || lower.equals("flat_stress_testing");
                         if (!isExplicitTest) {
                             LOGGER.warning("[Security] Denying mutation in productive instance save: " + worldName);
-                            return true;
-                        }
-                    }
-
-                    // Check actual saves subdirectory path
-                    java.nio.file.Path worldDir = gameDir.resolve("saves").resolve(worldName);
-                    if (java.nio.file.Files.exists(worldDir)) {
-                        String canonicalWorld = worldDir.toRealPath().toString().toLowerCase(Locale.ROOT);
-                        if (!worldDir.toRealPath().equals(canonicalGameDir.resolve("saves").resolve(worldName))) {
-                            LOGGER.warning("[Security] Denying mutation: canonical world path protected: " + canonicalWorld);
                             return true;
                         }
                     }
@@ -110,8 +102,12 @@ public class GameplayController {
     }
 
     public GameplayActionResult performPlayerAction(String action, String hand, int durationMs, boolean allowMutations) {
+        return performPlayerAction(action, hand, durationMs, false, allowMutations);
+    }
+
+    public GameplayActionResult performPlayerAction(String action, String hand, int durationMs, boolean sneak, boolean allowMutations) {
         validateMutationPermission(allowMutations);
-        return adapter.performPlayerAction(action, hand, durationMs);
+        return adapter.performPlayerAction(action, hand, durationMs, sneak);
     }
 
     public GameplayActionResult equipItem(int sourceSlot, String destination, boolean allowMutations) {
@@ -120,12 +116,16 @@ public class GameplayController {
     }
 
     public GameplayActionResult giveItem(String itemId, int count, String customName, boolean allowMutations) {
-        return giveItem(itemId, count, customName, java.util.Collections.emptyList(), java.util.Collections.emptyMap(), allowMutations);
+        return giveItem(itemId, count, customName, java.util.Collections.emptyList(), java.util.Collections.emptyMap(), null, allowMutations);
     }
 
     public GameplayActionResult giveItem(String itemId, int count, String customName, java.util.List<String> lore, java.util.Map<String, String> customData, boolean allowMutations) {
+        return giveItem(itemId, count, customName, lore, customData, null, allowMutations);
+    }
+
+    public GameplayActionResult giveItem(String itemId, int count, String customName, java.util.List<String> lore, java.util.Map<String, String> customData, String componentsSnbt, boolean allowMutations) {
         validateMutationPermission(allowMutations);
-        return adapter.giveItem(itemId, count, customName, lore, customData);
+        return adapter.giveItem(itemId, count, customName, lore, customData, componentsSnbt);
     }
 
     public GameplayActionResult damagePlayer(float amount, String damageType, boolean allowMutations) {
@@ -143,8 +143,24 @@ public class GameplayController {
         return adapter.executeCommand(command);
     }
 
+    public CommandBatchResult executeCommandBatch(java.util.List<String> commands, boolean stopOnError, boolean includeFeedback, boolean allowMutations) {
+        validateMutationPermission(allowMutations);
+        return adapter.executeCommandBatch(commands, stopOnError, includeFeedback);
+    }
+
     public ScreenshotSummary captureScreenshot(String filenamePrefix) {
         return adapter.captureScreenshot(filenamePrefix);
+    }
+
+    public ScreenshotSummary captureScreenshot(
+        String filenamePrefix,
+        String crop,
+        int cropMargin,
+        boolean annotate,
+        boolean annotateEmptySlots,
+        boolean grid
+    ) {
+        return adapter.captureScreenshot(filenamePrefix, crop, cropMargin, annotate, annotateEmptySlots, grid);
     }
 
     public GameplayActionResult emergencyStop() {
@@ -183,6 +199,26 @@ public class GameplayController {
         return adapter.writeGuiText(text);
     }
 
+    public GameplayActionResult guiMouseInteract(double x, double y, int button, String action, double scrollDelta, double horizontalDelta, boolean shift, boolean ctrl, boolean allowMutations) {
+        validateMutationPermission(allowMutations);
+        return adapter.guiMouseInteract(x, y, button, action, scrollDelta, horizontalDelta, shift, ctrl);
+    }
+
+    public GuiActResult guiAct(
+        String selector,
+        int button,
+        String action,
+        double scrollDelta,
+        double horizontalDelta,
+        boolean shift,
+        boolean ctrl,
+        int waitTicks,
+        boolean allowMutations
+    ) {
+        validateMutationPermission(allowMutations);
+        return adapter.guiAct(selector, button, action, scrollDelta, horizontalDelta, shift, ctrl, waitTicks);
+    }
+
     public TargetSummary getTarget() {
         return adapter.getTarget();
     }
@@ -200,6 +236,11 @@ public class GameplayController {
     public GameplayActionResult placeBlock(int x, int y, int z, String face, boolean allowMutations) {
         validateMutationPermission(allowMutations);
         return adapter.placeBlock(x, y, z, face);
+    }
+
+    public GameplayActionResult interactBlock(int x, int y, int z, String face, String hand, boolean sneak, boolean insideBlock, boolean allowMutations) {
+        validateMutationPermission(allowMutations);
+        return adapter.interactBlock(x, y, z, face, hand, sneak, insideBlock);
     }
 
     public GameplayActionResult equipAccessory(int sourceSlot, String targetAccessorySlot, boolean allowMutations) {

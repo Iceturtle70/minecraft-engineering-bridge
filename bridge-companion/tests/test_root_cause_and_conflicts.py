@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from bridge_companion.root_cause_analyzer import RootCauseAnalyzer, RootCauseReport
 from bridge_companion.mod_conflict_analyzer import (
-    ModConflictAnalyzer,
-    MixinInjectionPoint,
     ConflictAnalysisReport,
+    MixinInjectionPoint,
+    ModConflictAnalyzer,
 )
+from bridge_companion.root_cause_analyzer import RootCauseAnalyzer, RootCauseReport
 
 
 def test_root_cause_analyzer_parses_exception():

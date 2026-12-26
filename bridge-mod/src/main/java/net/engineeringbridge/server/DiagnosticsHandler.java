@@ -38,6 +38,8 @@ public class DiagnosticsHandler implements HttpHandler {
                 case "/api/v1/diagnostics/ticks" -> handleTicks(exchange);
                 case "/api/v1/diagnostics/tracer/begin" -> handleTracerBegin(exchange);
                 case "/api/v1/diagnostics/tracer/end" -> handleTracerEnd(exchange);
+                case "/api/v1/diagnostics/mixins" -> handleMixins(exchange);
+                case "/api/v1/diagnostics/errors" -> handleErrors(exchange);
                 default -> sendResponse(exchange, 404, "{\"error\":\"Unknown diagnostics endpoint\"}");
             }
         } catch (Exception e) {
@@ -160,6 +162,64 @@ public class DiagnosticsHandler implements HttpHandler {
         String traceId = body.getOrDefault("traceId", "trace_0");
         var res = adapter.endModTrace(traceId, List.of(), List.of());
         sendResponse(exchange, 200, serializeTraceReport(res));
+    }
+
+    private void handleMixins(HttpExchange exchange) throws IOException {
+        Map<String, String> q = parseQueryParams(exchange);
+        String target = q.containsKey("target")
+            ? java.net.URLDecoder.decode(q.get("target"), StandardCharsets.UTF_8)
+            : (q.containsKey("target_class") ? java.net.URLDecoder.decode(q.get("target_class"), StandardCharsets.UTF_8) : "HandledScreen");
+        String modId = q.containsKey("mod_id")
+            ? java.net.URLDecoder.decode(q.get("mod_id"), StandardCharsets.UTF_8)
+            : null;
+        var res = adapter.inspectMixins(target, modId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("target_class", res.targetClass());
+        out.put("resolved_internal_name", res.resolvedInternalName());
+        out.put("count", res.count());
+        if (res.error() != null) {
+            out.put("error", res.error());
+        }
+        List<Map<String, Object>> mixinList = new ArrayList<>(res.mixins().size());
+        for (var m : res.mixins()) {
+            Map<String, Object> mm = new LinkedHashMap<>();
+            mm.put("mixin_class", m.mixinClass());
+            mm.put("mixin_name", m.mixinName());
+            mm.put("config_name", m.configName());
+            mm.put("owner_mod_id", m.ownerModId());
+            mm.put("priority", m.priority());
+            mm.put("phase", m.phase());
+            mm.put("targets", m.targets());
+            mixinList.add(mm);
+        }
+        out.put("mixins", mixinList);
+        sendResponse(exchange, 200, SimpleJsonParser.toJson(out));
+    }
+
+    private void handleErrors(HttpExchange exchange) throws IOException {
+        Map<String, String> q = parseQueryParams(exchange);
+        long sinceId = q.containsKey("since_id") ? Long.parseLong(q.get("since_id")) : 0L;
+        int limit = q.containsKey("limit") ? Integer.parseInt(q.get("limit")) : 50;
+        var errors = adapter.queryLiveErrors(sinceId, limit);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("count", errors.size());
+        long latestId = errors.isEmpty() ? sinceId : errors.get(errors.size() - 1).id();
+        out.put("latest_id", latestId);
+        List<Map<String, Object>> list = new ArrayList<>(errors.size());
+        for (var e : errors) {
+            Map<String, Object> em = new LinkedHashMap<>();
+            em.put("id", e.id());
+            em.put("timestamp_ms", e.timestampMs());
+            em.put("level", e.level());
+            em.put("logger", e.logger());
+            em.put("exception_class", e.exceptionClass());
+            em.put("message", e.message());
+            em.put("top_frames", e.topFrames());
+            em.put("count", e.count());
+            list.add(em);
+        }
+        out.put("errors", list);
+        sendResponse(exchange, 200, SimpleJsonParser.toJson(out));
     }
 
     private String serializeTraceReport(ModInteractionReport r) {

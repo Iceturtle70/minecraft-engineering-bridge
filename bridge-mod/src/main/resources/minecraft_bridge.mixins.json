@@ -4,7 +4,12 @@
   "package": "net.engineeringbridge.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
-  "client": [],
+  "client": [
+    "HandledScreenAccessor",
+    "InputUtilModifierMixin",
+    "FrametimeRenderMixin",
+    "ClientConnectionPacketMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

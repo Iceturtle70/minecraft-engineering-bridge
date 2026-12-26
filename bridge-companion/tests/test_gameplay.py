@@ -194,55 +194,55 @@ def test_gameplay_accessory_equip(bridge_java_server):
     assert acc_res.status == "OK"
 
 
-def test_example_scenario_crown(bridge_java_server):
+def test_demo_scenario_crown(bridge_java_server):
     client = BridgeClient(
         base_url=bridge_java_server["url"], token=bridge_java_server["token"]
     )
     engine = GameplayScenarioEngine(client)
     report = engine.run_cherry_blossom_crown_scenario(target_world="Benchmark_Test_World")
     assert report.verdict == "PASS"
-    assert report.scenario_id == "EB-WA-01"
+    assert report.scenario_id == "EB-EX-01"
     assert report.screenshot is not None
 
 
-def test_example_scenario_medallion(bridge_java_server):
+def test_demo_scenario_medallion(bridge_java_server):
     client = BridgeClient(
         base_url=bridge_java_server["url"], token=bridge_java_server["token"]
     )
     engine = GameplayScenarioEngine(client)
     report = engine.run_heart_medallion_scenario(target_world="Benchmark_Test_World")
     assert report.verdict == "PASS"
-    assert report.scenario_id == "EB-WA-02"
+    assert report.scenario_id == "EB-EX-02"
 
 
-def test_example_scenario_magnet(bridge_java_server):
+def test_demo_scenario_magnet(bridge_java_server):
     client = BridgeClient(
         base_url=bridge_java_server["url"], token=bridge_java_server["token"]
     )
     engine = GameplayScenarioEngine(client)
     report = engine.run_love_magnet_scenario(target_world="Benchmark_Test_World")
     assert report.verdict == "PASS"
-    assert report.scenario_id == "EB-WA-03"
+    assert report.scenario_id == "EB-EX-03"
 
 
-def test_example_scenario_cloud(bridge_java_server):
+def test_demo_scenario_cloud(bridge_java_server):
     client = BridgeClient(
         base_url=bridge_java_server["url"], token=bridge_java_server["token"]
     )
     engine = GameplayScenarioEngine(client)
     report = engine.run_cloud_bottle_scenario(target_world="Benchmark_Test_World")
     assert report.verdict == "PASS"
-    assert report.scenario_id == "EB-WA-04"
+    assert report.scenario_id == "EB-EX-04"
 
 
-def test_example_scenario_rocket(bridge_java_server):
+def test_demo_scenario_rocket(bridge_java_server):
     client = BridgeClient(
         base_url=bridge_java_server["url"], token=bridge_java_server["token"]
     )
     engine = GameplayScenarioEngine(client)
     report = engine.run_endless_rocket_scenario(target_world="Benchmark_Test_World")
     assert report.verdict == "PASS"
-    assert report.scenario_id == "EB-WA-05"
+    assert report.scenario_id == "EB-EX-05"
 
 
 def test_gameplay_hotbar_select(bridge_java_server):
@@ -283,3 +283,92 @@ def test_gameplay_press_key(bridge_java_server):
     assert res_esc.success is True
     gui_closed = client.get_gui_state()
     assert gui_closed.has_active_screen is False
+
+
+def test_gameplay_interact_block_and_sneak_use(bridge_java_server):
+    with BridgeClient(
+        base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+    ) as client:
+        res = client.interact_block(
+            104, 64, -200, face="north", hand="MAIN_HAND", sneak=True
+        )
+        assert res.status == "OK"
+        assert res.success is True
+        assert res.action == "INTERACT_BLOCK"
+        assert res.action_result == "SUCCESS"
+
+        use_res = client.perform_player_action("USE", hand="OFF_HAND", sneak=True)
+        assert use_res.status == "OK"
+        assert use_res.success is True
+
+
+def test_gameplay_command_feedback_and_batch_chunking(bridge_java_server):
+    with BridgeClient(
+        base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+    ) as client:
+        single = client.execute_command("/time set day")
+        assert single.success is True
+        assert single.command_success is True
+        assert single.command_result == 1
+        assert len(single.feedback) >= 1
+
+        cmds = [
+            'setblock 1 64 1 minecraft:barrel[facing=up]',
+            'tellraw @p "quoted [test]"',
+            'setblock 2 64 2 minecraft:chest[facing=north]',
+            'fail_command',
+            'setblock 3 64 3 minecraft:stone',
+        ]
+        batch = client.execute_commands_batch(cmds, chunk_size=2, include_feedback=True)
+        assert batch.total == 5
+        assert batch.succeeded == 4
+        assert batch.failed == 1
+        assert batch.success is False
+        assert batch.stopped_early is False
+        assert [r.index for r in batch.results] == [0, 1, 2, 3, 4]
+        assert batch.results[3].success is False
+
+        stopped = client.execute_commands_batch(
+            ["setblock 1 64 1 minecraft:stone", "fail_cmd", "setblock 2 64 2 minecraft:stone"],
+            stop_on_error=True,
+            chunk_size=1,
+        )
+        assert stopped.stopped_early is True
+        assert stopped.succeeded == 1
+        assert stopped.failed == 1
+        assert stopped.total == 3
+
+
+def test_gameplay_gui_mouse_and_components_snbt(bridge_java_server):
+    with BridgeClient(
+        base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+    ) as client:
+        snbt = '[minecraft:custom_name=\'"PriorityFilter"\',minecraft:custom_data={prio:3}]'
+        give_res = client.give_item("minecraft:paper", count=1, components_snbt=snbt)
+        assert give_res.success is True
+
+        inv = client.get_player_inventory()
+        assert inv.main_hand.components_snbt == snbt
+
+        client.open_gui()
+        gui = client.get_gui_state()
+        assert gui.screen_width == 427
+        assert gui.screen_height == 240
+        assert gui.gui_left == 125
+        assert gui.gui_top == 37
+        assert gui.widgets[0].tooltip == "Toggle Recipe Book"
+        assert gui.widgets[0].depth == 0
+
+        click_res = client.gui_mouse(90.0, 125.0, button=1, action="CLICK", shift=True, ctrl=True)
+        assert click_res.success is True
+        assert click_res.handled is True
+        assert click_res.screen_before == "InventoryScreen"
+
+        scroll_res = client.gui_mouse(150.0, 100.0, action="SCROLL", scroll_delta=-1.0)
+        assert scroll_res.success is True
+        assert scroll_res.handled is True
+
+        client.close_gui()
+
+
+

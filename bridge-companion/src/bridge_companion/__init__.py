@@ -1,12 +1,12 @@
-"""Minecraft Engineering Bridge 4.1 Companion Package.
+"""Minecraft Engineering Bridge 5.1 Companion Package.
 
-Precision engineering diagnostics, instrumentation, telemetry, and automated testing
+Precision engineering diagnostics, Live Creative Studio, telemetry, and automated testing
 platform for Minecraft Fabric 1.21.1 and AI development agents.
 """
 
 from __future__ import annotations
 
-__version__ = "4.1.0"
+__version__ = "5.1.0"
 
 from bridge_companion.bridge_doctor import BridgeDoctor
 from bridge_companion.client import BridgeClient, BridgeClientError
@@ -19,9 +19,9 @@ from bridge_companion.technical_memory import TechnicalMemoryEngine
 from bridge_companion.test_harness import DeterministicTestHarness
 
 __all__ = [
-    "BridgeDoctor",
     "BridgeClient",
     "BridgeClientError",
+    "BridgeDoctor",
     "DeterministicTestHarness",
     "ModConflictAnalyzer",
     "PerformanceRegressionFinder",

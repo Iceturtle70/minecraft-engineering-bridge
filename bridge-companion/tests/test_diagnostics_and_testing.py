@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
-import pytest
 
 from bridge_companion.client import BridgeClient
 from bridge_companion.technical_memory import TechnicalMemoryEngine
@@ -27,7 +27,7 @@ def test_client_diagnostics_events(bridge_java_server):
 
 def test_client_packet_tracing(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"])
-
+    
     # Query packets
     res = client.query_packets(limit=10)
     assert res.count >= 0
@@ -49,7 +49,7 @@ def test_client_tick_diagnostics(bridge_java_server):
 
 def test_client_mod_tracing(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"])
-
+    
     begin_report = client.begin_mod_trace(
         trace_id="trace_companion_test",
         action_name="BLOCK_HARVEST",
@@ -66,7 +66,7 @@ def test_client_mod_tracing(bridge_java_server):
 
 def test_client_item_inspection_and_diff(bridge_java_server):
     client = BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"])
-
+    
     item = client.inspect_item(target_slot="MAIN_HAND")
     assert item.item_id == "minecraft:netherite_axe"
     assert item.custom_name == "God Axe"
@@ -186,20 +186,37 @@ def test_technical_memory_engine(tmp_path: Path):
 def test_mcp_v4_tools(bridge_java_server, monkeypatch):
     from bridge_companion import mcp_server
 
-    monkeypatch.setattr(mcp_server, "_get_client", lambda: BridgeClient(base_url=bridge_java_server["url"], token=bridge_java_server["token"]))
+    monkeypatch.setattr(
+        mcp_server,
+        "_get_client",
+        lambda base_url="http://127.0.0.1:28888": BridgeClient(
+            base_url=bridge_java_server["url"], token=bridge_java_server["token"]
+        ),
+    )
 
-    ev_json = mcp_server.minecraft_diagnostics_events()
-    ev = json.loads(ev_json)
+    ev_res = asyncio.run(mcp_server.server.call_tool("mc_diagnose", {"action": "events"}))
+    assert not ev_res.is_error
+    ev = json.loads(ev_res.content[0].text)
     assert "events" in ev
 
-    ticks_json = mcp_server.minecraft_diagnostics_ticks()
-    ticks = json.loads(ticks_json)
+    ticks_res = asyncio.run(mcp_server.server.call_tool("mc_diagnose", {"action": "ticks"}))
+    assert not ticks_res.is_error
+    ticks = json.loads(ticks_res.content[0].text)
     assert "stats" in ticks
 
-    inspect_json = mcp_server.minecraft_inspect_item_components(slot="MAIN_HAND")
-    item = json.loads(inspect_json)
+    inspect_res = asyncio.run(
+        mcp_server.server.call_tool("mc_diagnose", {"action": "inspect_item", "params": {"slot": "MAIN_HAND"}})
+    )
+    assert not inspect_res.is_error
+    item = json.loads(inspect_res.content[0].text)
     assert item["item_id"] == "minecraft:netherite_axe"
 
-    assert_json = mcp_server.minecraft_evaluate_assertion(target="player.health", expected_value="20.0")
-    assert_res = json.loads(assert_json)
+    assert_res_call = asyncio.run(
+        mcp_server.server.call_tool(
+            "mc_testing",
+            {"action": "assert", "params": {"target": "player.health", "expected_value": "20.0"}},
+        )
+    )
+    assert not assert_res_call.is_error
+    assert_res = json.loads(assert_res_call.content[0].text)
     assert "passed" in assert_res

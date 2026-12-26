@@ -175,9 +175,26 @@ public class DiagnosticsAndInspectionTest {
     public void testCapabilitiesCount() throws Exception {
         HttpResponse<String> res = get("/api/v1/capabilities");
         assertEquals(200, res.statusCode());
-        assertTrue(res.body().contains("\"total\":76"));
+        assertTrue(res.body().contains("\"total\":94"));
         assertTrue(res.body().contains("\"diagnostics.events.query\""));
         assertTrue(res.body().contains("\"inspect.item.components\""));
         assertTrue(res.body().contains("\"testing.fixture.setup\""));
+        assertTrue(res.body().contains("\"world.block.interact\""));
+        assertTrue(res.body().contains("\"world.command.batch\""));
+        assertTrue(res.body().contains("\"gui.mouse.interact\""));
+        assertTrue(res.body().contains("\"gui.semantic.act\""));
+        assertTrue(res.body().contains("\"pipeline.execute\""));
+        assertTrue(res.body().contains("\"world.checkpoint.create\""));
+        assertTrue(res.body().contains("\"testing.tick.control\""));
+        assertTrue(res.body().contains("\"diagnostics.mixins.inspect\""));
+        assertTrue(res.body().contains("\"diagnostics.errors.query\""));
+        assertTrue(res.body().contains("\"studio.shader.status\""));
+        assertTrue(res.body().contains("\"studio.shader.reload\""));
+        assertTrue(res.body().contains("\"studio.image.diff\""));
+        assertTrue(res.body().contains("\"studio.packs.list\""));
+        assertTrue(res.body().contains("\"studio.resourcepack.apply\""));
+        assertTrue(res.body().contains("\"studio.datapack.reload\""));
+        assertTrue(res.body().contains("\"studio.mod.hotswap\""));
+        assertTrue(res.body().contains("\"studio.project.scaffold\""));
     }
 }
